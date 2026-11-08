@@ -105,12 +105,19 @@ Nothing from Syphon is redistributed here. The bridge listens on `127.0.0.1` onl
 - **Syphon** – © the Syphon contributors, BSD 2-clause. <https://github.com/Syphon/Syphon-Framework> · <https://syphon.github.io/>
 - Domemaster conventions: [IMERSA guidelines](https://imersa.org/guidelines).
 
+## Support
+
+HOPE Dome Sim is free and open source. If it helps your work, you can support its development on **Ko-fi**:
+
+[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Sonarkon-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/S7Z228X1UL)
+
 ---
 
 ## Kurzfassung (Deutsch)
 
 **HOPE Dome Sim** ist ein Kuppelprojektions-Simulator im Browser von **Sonarkon**: 2D-Inhalte, Panoramen und vorgerendertes Fulldome-Material auf der Kuppel ansehen, von jedem Sitzplatz prüfen und den Domemaster per Syphon weitergeben – oder direkt auf einen externen Monitor ausgeben.
 
+- ☕ **Unterstützen:** <https://ko-fi.com/S7Z228X1UL>
 - 🔗 **Online ausprobieren:** <https://sonarkon.github.io/Dome-Sim/> (ohne Syphon; das gibt es nur lokal unter macOS).
 - Der **Simulator** läuft in jedem aktuellen Browser auf **macOS, Windows und Linux**.
 - Die **Syphon-Brücke** (`bridge/`) gibt es nur für **macOS**. Ohne Brücke funktionieren Kamera/Virtual Cam, Fenster-Aufnahme, Videodatei und das Domemaster-Fenster überall.
