@@ -24,7 +24,7 @@
 #import <unistd.h>
 #import <pthread.h>
 
-/* ───── minimale Deklarationen der Syphon-API (Syphon 5, Metal) ───── */
+/* ───── Minimal declarations of the Syphon API (Syphon 5, Metal) ───── */
 @protocol SYClient <NSObject>
 - (instancetype)initWithServerDescription:(NSDictionary *)description device:(id<MTLDevice>)device
                                   options:(nullable NSDictionary *)options newFrameHandler:(nullable void (^)(id client))handler;
@@ -58,14 +58,14 @@ static dispatch_queue_t gEncodeQueue;
 static NSMutableArray *gConns;
 static NSData *gLastServerList;
 
-/* ───── Verbindungen ───── */
+/* ───── Connections ───── */
 @interface Sub : NSObject
 @property id<SYClient> client;
 @property int slot, maxWidth;
 @property double minInterval;
 @property double last;
 @property int origW, origH;
-@property (atomic) int busy;
+@property BOOL busy, dirty;   // guarded by @synchronized(sub)
 @end
 @implementation Sub @end
 
@@ -73,6 +73,7 @@ static NSData *gLastServerList;
 @property int fd;
 @property (atomic) BOOL alive;
 @property NSLock *sendLock;
+@property dispatch_queue_t textQueue;
 @property NSMutableDictionary<NSNumber *, Sub *> *subs;
 @property NSMutableDictionary<NSNumber *, id<SYServer>> *outs;
 @property NSMutableDictionary<NSNumber *, id<MTLTexture>> *outTex;
@@ -81,14 +82,15 @@ static NSData *gLastServerList;
 
 static BOOL writeAll(int fd, const void *buf, size_t n) {
     const uint8_t *p = buf;
-    while (n) { ssize_t w = send(fd, p, n, 0); if (w <= 0) return NO; p += w; n -= w; }
+    while (n) { ssize_t w = send(fd, p, n, 0); if (w < 0 && errno == EINTR) continue; if (w <= 0) return NO; p += w; n -= w; }
     return YES;
 }
 static BOOL readAll(int fd, void *buf, size_t n) {
     uint8_t *p = buf;
-    while (n) { ssize_t r = recv(fd, p, n, 0); if (r <= 0) return NO; p += r; n -= r; }
+    while (n) { ssize_t r = recv(fd, p, n, 0); if (r < 0 && errno == EINTR) continue; if (r <= 0) return NO; p += r; n -= r; }
     return YES;
 }
+// A failed or timed-out send ends the connection (a partly sent frame cannot be repaired); the browser reconnects.
 static BOOL wsSend(Conn *c, int opcode, const void *data, size_t len) {
     if (!c.alive) return NO;
     uint8_t hdr[10]; size_t hl = 0;
@@ -97,17 +99,21 @@ static BOOL wsSend(Conn *c, int opcode, const void *data, size_t len) {
     else if (len <= 0xFFFF) { hdr[hl++] = 126; hdr[hl++] = len >> 8; hdr[hl++] = len & 0xFF; }
     else { hdr[hl++] = 127; for (int i = 7; i >= 0; i--) hdr[hl++] = (uint8_t)((uint64_t)len >> (8 * i)); }
     [c.sendLock lock];
-    BOOL ok = writeAll(c.fd, hdr, hl) && (len == 0 || writeAll(c.fd, data, len));
+    BOOL ok = c.alive && writeAll(c.fd, hdr, hl) && (len == 0 || writeAll(c.fd, data, len));
+    if (!ok && c.alive) { c.alive = NO; shutdown(c.fd, SHUT_RDWR); }
     [c.sendLock unlock];
-    if (!ok) c.alive = NO;
     return ok;
 }
+// Text messages are sent from the main thread, which must never wait for a single browser that has stopped reading:
+// each connection has its own queue for them.
+static void sendText(Conn *c, NSData *j) {
+    if (j) dispatch_async(c.textQueue, ^{ wsSend(c, 1, j.bytes, j.length); });
+}
 static void sendJSON(Conn *c, NSDictionary *d) {
-    NSData *j = [NSJSONSerialization dataWithJSONObject:d options:0 error:nil];
-    if (j) wsSend(c, 1, j.bytes, j.length);
+    sendText(c, [NSJSONSerialization dataWithJSONObject:d options:0 error:nil]);
 }
 
-/* ───── Server-Liste ───── */
+/* ───── Server list ───── */
 static NSArray *currentServerList(void) {
     NSMutableSet *own = [NSMutableSet set];
     @synchronized (gConns) {
@@ -130,7 +136,7 @@ static void broadcastServers(BOOL force) {
     if (!force && [j isEqualToData:gLastServerList]) return;
     gLastServerList = j;
     NSArray *cs; @synchronized (gConns) { cs = [gConns copy]; }
-    for (Conn *c in cs) wsSend(c, 1, j.bytes, j.length);
+    for (Conn *c in cs) sendText(c, j);
 }
 
 /* ───── Syphon → Browser ───── */
@@ -160,6 +166,24 @@ static void encodeAndSend(Conn *c, Sub *sub) {
         wsSend(c, 2, msg.bytes, msg.length);
     }
 }
+// Sends the newest frame at the requested rate. A frame that arrives while the previous one is being encoded, or too
+// early, is sent afterwards instead of being dropped – so the last frame of a source that stops is never missing.
+static void scheduleEncode(Conn *c, Sub *s) {
+    double delay;
+    @synchronized (s) {
+        if (s.busy || !s.dirty || !c.alive) return;
+        s.busy = YES;
+        delay = MAX(0, s.last + s.minInterval - CFAbsoluteTimeGetCurrent());
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), gEncodeQueue, ^{
+        double now = CFAbsoluteTimeGetCurrent();
+        s.last = now - s.last < 1.5 * s.minInterval ? s.last + s.minInterval : now;   // steady rhythm despite timer jitter
+        @synchronized (s) { s.dirty = NO; }
+        encodeAndSend(c, s);
+        @synchronized (s) { s.busy = NO; }
+        scheduleEncode(c, s);
+    });
+}
 static void subscribe(Conn *c, int slot, NSString *uuid, int maxW, double fps) {
     Sub *old = c.subs[@(slot)];
     if (old) { stopSub(old); [c.subs removeObjectForKey:@(slot)]; }
@@ -172,11 +196,8 @@ static void subscribe(Conn *c, int slot, NSString *uuid, int maxW, double fps) {
     id<SYClient> cl = [(id<SYClient>)[gClientClass alloc] initWithServerDescription:desc device:gDevice options:nil newFrameHandler:^(id client) {
         Conn *cc = wc; Sub *ss = ws;
         if (!cc || !ss || !cc.alive) return;
-        double now = CFAbsoluteTimeGetCurrent();
-        if (now - ss.last < ss.minInterval) return;
-        if (ss.busy) return;
-        ss.busy = 1; ss.last = now;
-        dispatch_async(gEncodeQueue, ^{ encodeAndSend(cc, ss); ss.busy = 0; });
+        @synchronized (ss) { ss.dirty = YES; }
+        scheduleEncode(cc, ss);
     }];
     if (!cl) { sendJSON(c, @{ @"type": @"error", @"slot": @(slot), @"code": @"client_failed", @"message": @"Client could not be created" }); return; }
     sub.client = cl;
@@ -199,7 +220,7 @@ static void outStop(Conn *c, int oid) {
     if (old) { [old stop]; [c.outs removeObjectForKey:@(oid)]; [c.outTex removeObjectForKey:@(oid)]; }
     sendJSON(c, @{ @"type": @"out", @"id": @(oid), @"active": @NO });
 }
-// Frame: uint32 id, uint32 w, uint32 h (little endian), danach w*h*4 Byte BGRA (oberste Zeile = unterste im Bild, GL-Reihenfolge)
+// Frame: uint32 id, uint32 w, uint32 h (little endian), then w*h*4 bytes BGRA (first row = bottom of the picture, GL order)
 static void outFrame(Conn *c, const uint8_t *data, size_t len) {
     if (len < 12) return;
     uint32_t oid, w, h; memcpy(&oid, data, 4); memcpy(&w, data + 4, 4); memcpy(&h, data + 8, 4);
@@ -211,32 +232,36 @@ static void outFrame(Conn *c, const uint8_t *data, size_t len) {
             MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:w height:h mipmapped:NO];
             d.usage = MTLTextureUsageShaderRead; d.storageMode = MTLStorageModeShared;
             tex = [gDevice newTextureWithDescriptor:d];
+            if (!tex) return;
             c.outTex[@(oid)] = tex;
         }
         [tex replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:data + 12 bytesPerRow:(NSUInteger)w * 4];
         id<MTLCommandBuffer> cb = [gQueue commandBuffer];
         [sv publishFrameTexture:tex onCommandBuffer:cb imageRegion:NSMakeRect(0, 0, w, h) flipped:NO];
         [cb commit];
+        [cb waitUntilCompleted];   // the texture is reused: overwriting it while the GPU still copies would cause tearing
     }
 }
 
 /* ───── WebSocket / HTTP ───── */
+static NSString *str(id v) { return [v isKindOfClass:NSString.class] ? v : @""; }
+static int num(id v) { return [v isKindOfClass:NSNumber.class] ? [v intValue] : 0; }
 static void handleText(Conn *c, NSData *d) {
     NSDictionary *m = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
     if (![m isKindOfClass:NSDictionary.class]) return;
     NSString *cmd = m[@"cmd"];
-    dispatch_sync(dispatch_get_main_queue(), ^{   // Syphon-Verzeichnis/-Objekte auf dem Main-Thread anfassen
+    dispatch_sync(dispatch_get_main_queue(), ^{   // the Syphon directory and objects are used on the main thread only
         if ([cmd isEqual:@"list"]) broadcastServers(YES);
-        else if ([cmd isEqual:@"subscribe"]) subscribe(c, [m[@"slot"] intValue], m[@"uuid"], [m[@"maxWidth"] intValue], m[@"fps"] ? [m[@"fps"] doubleValue] : 30.0);
-        else if ([cmd isEqual:@"unsubscribe"]) { Sub *s = c.subs[m[@"slot"]]; if (s) { stopSub(s); [c.subs removeObjectForKey:m[@"slot"]]; } }
-        else if ([cmd isEqual:@"out_start"]) outStart(c, [m[@"id"] intValue], m[@"name"]);
-        else if ([cmd isEqual:@"out_stop"]) outStop(c, [m[@"id"] intValue]);
+        else if ([cmd isEqual:@"subscribe"]) subscribe(c, num(m[@"slot"]) & 7, str(m[@"uuid"]), num(m[@"maxWidth"]), num(m[@"fps"]) ?: 30);
+        else if ([cmd isEqual:@"unsubscribe"]) { NSNumber *k = @(num(m[@"slot"]) & 7); Sub *s = c.subs[k]; if (s) { stopSub(s); [c.subs removeObjectForKey:k]; } }
+        else if ([cmd isEqual:@"out_start"]) outStart(c, num(m[@"id"]), str(m[@"name"]));
+        else if ([cmd isEqual:@"out_stop"]) outStop(c, num(m[@"id"]));
     });
 }
 static NSString *mimeFor(NSString *p) {
     NSString *e = p.pathExtension.lowercaseString;
     NSDictionary *t = @{ @"html": @"text/html; charset=utf-8", @"js": @"text/javascript", @"css": @"text/css", @"json": @"application/json",
-                         @"md": @"text/markdown; charset=utf-8", @"png": @"image/png", @"svg": @"image/svg+xml" };
+                         @"md": @"text/markdown; charset=utf-8", @"png": @"image/png", @"jpg": @"image/jpeg", @"svg": @"image/svg+xml" };
     return t[e] ?: @"application/octet-stream";
 }
 static void httpReply(int fd, int code, NSString *status, NSString *type, NSData *body) {
@@ -252,12 +277,28 @@ static NSString *originHostOK(NSString *origin) {
     NSString *host = u.host.lowercaseString;
     return ([host isEqual:@"localhost"] || [host isEqual:@"127.0.0.1"] || [host isEqual:@"[::1]"] || [host isEqual:@"::1"]) ? @"" : nil;
 }
+// The Host header must name this computer. Otherwise a website could point its own domain at 127.0.0.1
+// ("DNS rebinding") and read from the bridge.
+static BOOL hostHeaderOK(NSString *host) {
+    if (!host.length) return YES;
+    return originHostOK([@"http://" stringByAppendingString:host]) != nil;
+}
+// Maps a URL path to a file inside the project folder; nil for anything outside and for hidden files (.git …)
+static NSString *fileForPath(NSString *path) {
+    NSString *rel = [path componentsSeparatedByString:@"?"].firstObject.stringByRemovingPercentEncoding;   // nil if malformed
+    if (!rel || [rel containsString:@"/."]) return nil;
+    if ([rel isEqual:@"/"]) rel = @"/index.html";
+    NSString *full = [gRoot stringByAppendingPathComponent:rel].stringByResolvingSymlinksInPath;
+    return [full hasPrefix:[gRoot stringByAppendingString:@"/"]] ? full : nil;
+}
 static void *connThread(void *arg) {
     @autoreleasepool {
         int fd = (int)(intptr_t)arg;
         int one = 1; setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
         setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-        // Request lesen
+        struct timeval tv = { .tv_sec = 5 };   // never block for long on a browser that has stopped reading
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+        // Read the request
         NSMutableData *req = [NSMutableData data];
         uint8_t b;
         while (req.length < 16384) {
@@ -275,13 +316,13 @@ static void *connThread(void *arg) {
             NSRange r = [l rangeOfString:@":"];
             if (r.location != NSNotFound && r.location > 0) hdr[[l substringToIndex:r.location].lowercaseString] = [[l substringFromIndex:r.location + 1] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
         }
+        if (!hostHeaderOK(hdr[@"host"])) { httpReply(fd, 403, @"Forbidden", @"text/plain", [NSData data]); close(fd); return NULL; }
         BOOL isWS = [[hdr[@"upgrade"] lowercaseString] isEqual:@"websocket"];
-        if (!isWS) {   // statische Dateien
-            if ([path containsString:@".."] || ![first[0] isEqual:@"GET"]) { httpReply(fd, 400, @"Bad Request", @"text/plain", [NSData data]); close(fd); return NULL; }
-            NSString *rel = [path componentsSeparatedByString:@"?"].firstObject;
-            if ([rel isEqual:@"/"]) rel = @"/index.html";
-            NSData *body = [NSData dataWithContentsOfFile:[gRoot stringByAppendingString:rel.stringByRemovingPercentEncoding]];
-            if (body) httpReply(fd, 200, @"OK", mimeFor(rel), body); else httpReply(fd, 404, @"Not Found", @"text/plain", [@"404" dataUsingEncoding:NSUTF8StringEncoding]);
+        if (!isWS) {   // static files
+            if (![first[0] isEqual:@"GET"]) { httpReply(fd, 400, @"Bad Request", @"text/plain", [NSData data]); close(fd); return NULL; }
+            NSString *file = fileForPath(path);
+            NSData *body = file ? [NSData dataWithContentsOfFile:file] : nil;
+            if (body) httpReply(fd, 200, @"OK", mimeFor(file), body); else httpReply(fd, 404, @"Not Found", @"text/plain", [@"404" dataUsingEncoding:NSUTF8StringEncoding]);
             close(fd); return NULL;
         }
         if (originHostOK(hdr[@"origin"]) == nil || !hdr[@"sec-websocket-key"]) { httpReply(fd, 403, @"Forbidden", @"text/plain", [NSData data]); close(fd); return NULL; }
@@ -295,11 +336,11 @@ static void *connThread(void *arg) {
         writeAll(fd, rd.bytes, rd.length);
 
         Conn *c = [Conn new];
-        c.fd = fd; c.alive = YES; c.sendLock = [NSLock new]; c.subs = [NSMutableDictionary dictionary]; c.outs = [NSMutableDictionary dictionary]; c.outTex = [NSMutableDictionary dictionary];
+        c.fd = fd; c.alive = YES; c.sendLock = [NSLock new]; c.textQueue = dispatch_queue_create("syphon.text", DISPATCH_QUEUE_SERIAL); c.subs = [NSMutableDictionary dictionary]; c.outs = [NSMutableDictionary dictionary]; c.outTex = [NSMutableDictionary dictionary];
         @synchronized (gConns) { [gConns addObject:c]; }
         dispatch_async(dispatch_get_main_queue(), ^{ broadcastServers(YES); });
 
-        NSMutableData *msg = [NSMutableData data]; int msgOp = 0;
+        NSMutableData *msg = [NSMutableData data], *pl = [NSMutableData data]; int msgOp = 0;   // buffers are reused
         while (c.alive) {
             uint8_t h2[2];
             if (!readAll(fd, h2, 2)) break;
@@ -310,18 +351,21 @@ static void *connThread(void *arg) {
             if (len > (160u << 20)) break;
             uint8_t mask[4] = {0};
             if (masked && !readAll(fd, mask, 4)) break;
-            NSMutableData *pl = [NSMutableData dataWithLength:(NSUInteger)len];
+            pl.length = (NSUInteger)len;
             if (len && !readAll(fd, pl.mutableBytes, (size_t)len)) break;
             if (masked) { uint8_t *p = pl.mutableBytes; for (uint64_t i = 0; i < len; i++) p[i] ^= mask[i & 3]; }
             if (op == 8) break;
             if (op == 9) { wsSend(c, 10, pl.bytes, pl.length); continue; }
             if (op == 10) continue;
             if (op == 1 || op == 2) { [msg setLength:0]; msgOp = op; }
-            [msg appendData:pl];
+            BOOL whole = fin && op != 0;   // usual case: one unfragmented message, no copy needed
+            if (!whole) [msg appendData:pl];
+            if (msg.length > (160u << 20)) break;
             if (fin) {
                 @autoreleasepool {
-                    if (msgOp == 1) handleText(c, msg);
-                    else outFrame(c, msg.bytes, msg.length);
+                    NSData *full = whole ? pl : msg;
+                    if (msgOp == 1) handleText(c, full);
+                    else outFrame(c, full.bytes, full.length);
                 }
                 [msg setLength:0];
             }
@@ -334,7 +378,8 @@ static void *connThread(void *arg) {
             for (id<SYServer> o in c.outs.allValues) [o stop];
             [c.outs removeAllObjects];
         });
-        close(fd);
+        shutdown(fd, SHUT_RDWR);   // releases a send that is still blocked …
+        [c.sendLock lock]; close(fd); [c.sendLock unlock];   // … and no other thread may write to a closed (reused) descriptor
     }
     return NULL;
 }
@@ -342,7 +387,7 @@ static void *acceptThread(void *arg) {
     int srv = (int)(intptr_t)arg;
     for (;;) {
         int fd = accept(srv, NULL, NULL);
-        if (fd < 0) continue;
+        if (fd < 0) { usleep(50000); continue; }
         pthread_t t; pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
         pthread_create(&t, &a, connThread, (void *)(intptr_t)fd);
     }
@@ -377,7 +422,7 @@ int main(int argc, const char *argv[]) {
             else if (!strcmp(argv[i], "--framework") && i + 1 < argc) fw = [NSString stringWithUTF8String:argv[++i]];
         }
         if (!gRoot) gRoot = [NSBundle mainBundle].executablePath.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
-        gRoot = gRoot.stringByStandardizingPath;
+        gRoot = [NSURL fileURLWithPath:gRoot].path.stringByResolvingSymlinksInPath;   // absolute, for the check in fileForPath()
         setvbuf(stdout, NULL, _IOLBF, 0);
 
         NSString *used = findFramework(fw);
@@ -406,6 +451,10 @@ int main(int argc, const char *argv[]) {
         pthread_create(&t, &at, acceptThread, (void *)(intptr_t)srv);
 
         printf("HOPE Dome Sim – Syphon bridge running.\n  Framework: %s\n  Page:      http://localhost:%d\n  Folder:    %s\n", used.UTF8String, gPort, gRoot.UTF8String);
+        // Keep macOS from throttling the bridge (App Nap) while it runs in the background
+        static id activity;   // static: the activity ends when the object is released
+        activity = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical reason:@"Syphon bridge"];
+        (void)activity;
         [NSTimer scheduledTimerWithTimeInterval:0.8 repeats:YES block:^(NSTimer *tm) { broadcastServers(NO); }];
         [[NSRunLoop mainRunLoop] run];
     }

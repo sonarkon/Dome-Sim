@@ -62,6 +62,12 @@ aside{overflow-y:auto;background:var(--panel);padding:10px 14px 40px}
 #panelR>*{flex:none}
 #panelR>.presetbar{padding:2px 0 8px;border-bottom:1px solid var(--line)}
 #panelR>.presetbar .presetlabel,.seclabel{color:var(--dim);font:600 11px/1.4 inherit;letter-spacing:.08em;text-transform:uppercase;padding:8px 2px 4px}
+.seclabel .undo{float:right;display:inline-flex;gap:2px;margin:-3px 0}
+.undo button{background:none;border:0;color:var(--fg);cursor:pointer;padding:3px 5px;border-radius:5px}
+.undo button:hover{background:#ffffff14}
+.undo button:disabled{opacity:.25;cursor:default}
+.undo svg{display:block;width:14px;height:14px}
+body.filedrop #stage::after{content:"";position:absolute;inset:6px;border:2px dashed var(--acc);border-radius:10px;pointer-events:none}
 .staticsec{border-top:1px solid var(--line);padding-bottom:6px}
 .staticsec:first-of-type{border-top:0}
 #panelR>.presetbar .btns{margin:4px 0 0}
@@ -378,6 +384,13 @@ const DE = {
   'Show / hide grid · G': 'Raster ein-/ausblenden · G', 'Show / hide grid': 'Raster ein-/ausblenden', 'Grid strength': 'Rasterstärke',
   'Play': 'Abspielen', 'Pause': 'Pause', 'Timeline': 'Zeitleiste',
   'Could not load image: {0}': 'Bild konnte nicht geladen werden: {0}',
+  'Cannot play “{0}” – the browser does not support this file or codec (use H.264 MP4 or VP9/AV1 WebM; ProRes and HAP do not work).':
+    '„{0}“ kann nicht abgespielt werden – der Browser unterstützt Datei oder Codec nicht (H.264-MP4 oder VP9/AV1-WebM verwenden; ProRes und HAP gehen nicht).',
+  '“{0}” – please choose the file again': '„{0}“ – bitte die Datei erneut wählen',
+  'Undo (Cmd/Ctrl+Z)': 'Rückgängig (Cmd/Strg+Z)', 'Redo (Shift+Cmd/Ctrl+Z)': 'Wiederholen (Umschalt+Cmd/Strg+Z)',
+  'Save domemaster as PNG': 'Domemaster als PNG speichern',
+  'Reset layers, dome, view and outputs? Only the layers can be restored with undo.': 'Ebenen, Kuppel, Ansicht und Ausgaben zurücksetzen? Nur die Ebenen lassen sich mit „Rückgängig“ wiederherstellen.',
+  'not a HOPE Dome Sim preset': 'kein HOPE-Dome-Sim-Preset', '(unnamed)': '(ohne Namen)', 'Camera': 'Kamera', 'Screen capture': 'Bildschirm',
 };
 function T(s) { return (LANG === 'de' && s != null && DE[s] !== undefined) ? DE[s] : s; }
 function Tf(key, ...args) { return T(key).replace(/\{(\d+)\}/g, (_, n) => args[+n]); }
@@ -402,7 +415,7 @@ const COLORS = ['#ff9a3c', '#3cc8ff', '#7ee07a', '#e06bd6', '#ffd23c', '#ff6b6b'
 const BLEND_OPTS = [[0, 'Over'], [1, 'Add'], [3, 'Subtract'], [4, 'Multiply'], [2, 'Screen']];
 const defLayer = i => ({
   used: i < 2, locked: false, name: 'Layer ' + LABELS[i],
-  on: true, srcType: 'test', deviceId: '', testKind: 0,
+  on: true, srcType: 'test', deviceId: '', testKind: 0, fileId: '', fileName: '',
   syphonUUID: '', syphonApp: '', syphonName: '', syphonRes: 1280,
   mapping: 0, az: i === 0 ? -24 : i === 1 ? 28 : ((i * 67) % 200) - 100, el: i === 0 ? 40 : i === 1 ? 36 : 28 + (i * 9) % 30, roll: 0, size: i === 0 ? 62 : i === 1 ? 42 : 40,
   aspect: 16 / 9, autoAspect: true,
@@ -428,17 +441,22 @@ const defState = () => ({
   win: { fps: 60, max: 4096, grid: false, tools: false },   // separate domemaster window
 });
 const state = defState();
+// Copies known fields only; values of the wrong type (damaged or foreign presets) are ignored
 function deepAssign(t, s) {
   for (const k in s) {
     const v = s[k];
     if (!(k in t)) continue;
-    if (Array.isArray(v)) { if (Array.isArray(t[k])) v.forEach((x, i) => { if (typeof x === 'object' && x) deepAssign(t[k][i], x); else t[k][i] = x; }); }
+    if (Array.isArray(v)) {
+      if (Array.isArray(t[k])) v.forEach((x, i) => {
+        if (x && typeof x === 'object') { if (t[k][i]) deepAssign(t[k][i], x); }
+        else if (t[k][i] === undefined ? Number.isFinite(x) : typeof x === typeof t[k][i]) t[k][i] = x;
+      });
+    }
     else if (v && typeof v === 'object') deepAssign(t[k], v);
     else if (typeof v === typeof t[k]) t[k] = v;
   }
 }
 if (!DEMO) { try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) deepAssign(state, s); } catch (e) {} }
-state.layers.forEach(L => { if (L.srcType !== 'camera' && L.srcType !== 'syphon') L.srcType = 'test'; });
 state.out.master.on = false; state.out.view.on = false;
 if (state.win.fps === 30 && state.win.max === 2048) { state.win.fps = 60; state.win.max = 4096; }   // old default (read-back variant)
 if (state.out.master.name === 'Dome Sim Domemaster') state.out.master.name = 'HOPE Dome Sim Domemaster';
@@ -472,7 +490,46 @@ function applyDemo(kind) {
 if (DEMO) applyDemo(DEMO);
 sanitizeOrder();
 let saveT = 0;
-function save() { if (DEMO) return; clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }, 250); }
+function flushSave() {
+  clearTimeout(saveT); saveT = 0;
+  commitHistory();
+  if (!DEMO) { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+}
+function save() { clearTimeout(saveT); saveT = setTimeout(flushSave, 250); }
+
+/* ───── Undo / redo ─────
+   Covers layers, their order and the project name – not the camera, seat or outputs, so that looking around
+   never ends up in the history. Changes are grouped by the save() debounce (one slider drag = one step). */
+const hist = { past: [], cur: '', future: [], els: [] };
+function historyCore() {   // left out because they change by themselves: an aspect that follows the source, the id of a named Syphon server
+  const layers = state.layers.map(L => ({ ...L, aspect: L.autoAspect ? undefined : L.aspect, syphonUUID: L.syphonName ? undefined : L.syphonUUID }));
+  return JSON.stringify({ project: state.project, order: state.order, layers });
+}
+function commitHistory() {
+  const c = historyCore();
+  if (c === hist.cur) return;
+  if (hist.cur) { hist.past.push(hist.cur); if (hist.past.length > 100) hist.past.shift(); }
+  hist.cur = c; hist.future.length = 0; historyButtons();
+}
+function historyButtons() { if (hist.els.length) { hist.els[0].disabled = !hist.past.length; hist.els[1].disabled = !hist.future.length; } }
+const sourceKey = L => JSON.stringify([L.used, L.srcType, L.deviceId, L.syphonApp, L.syphonName, L.syphonRes, L.fileId]);
+const serverKey = L => L.syphonApp + '|' + L.syphonName;
+function stepHistory(from, to) {
+  if (saveT) flushSave();
+  if (!from.length) return;
+  to.push(hist.cur); hist.cur = from.pop();
+  const before = state.layers.map(sourceKey), servers = state.layers.map(serverKey), p = JSON.parse(hist.cur);
+  state.project = p.project; state.order.length = 0; state.order.push(...p.order);
+  deepAssign(state.layers, p.layers); sanitizeOrder();
+  state.layers.forEach((L, i) => {
+    if (serverKey(L) !== servers[i]) L.syphonUUID = '';   // looked up again by name
+    if (sourceKey(L) !== before[i]) restoreSource(i);
+  });
+  selectLayer(state.sel); syncUI(); historyButtons();
+  if (!DEMO) { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+}
+function undo() { stepHistory(hist.past, hist.future); }
+function redo() { stepHistory(hist.future, hist.past); }
 
 /* ───────────── Geometry ─────────────
    A layer is a quad on the dome. Its corners lie in a tangent plane around the layer centre (az/el/roll).
@@ -802,7 +859,8 @@ void main(){
 
 /* ───────────── WebGL ───────────── */
 const glc = document.getElementById('gl'), ov = document.getElementById('ov'), octx = ov.getContext('2d');
-let gl = glc.getContext('webgl2', { antialias: false });
+const GL_OPTS = { antialias: false, powerPreference: 'high-performance' };
+let gl = glc.getContext('webgl2', GL_OPTS);
 let U = {}, prog;
 const FSS = FS
   .replace('uniform sampler2D uTex0, uTex1;', 'uniform sampler2D ' + Array.from({ length: MAXL }, (_, i) => 'uTex' + i).join(', ') + ';')
@@ -811,7 +869,7 @@ const FSS = FS
     '  vec3 acc=vec3(0.);\n' + Array.from({ length: MAXL }, (_, i) => `  acc=blendL(acc,layerCol(${i},uTex${i},d),uBlend[${i}]);`).join('\n'));
 // Creates program + textures for a WebGL2 context (main window or domemaster window)
 function makeGLContext(canvas) {
-  const g = canvas.getContext('webgl2', { antialias: false });
+  const g = canvas.getContext('webgl2', GL_OPTS);
   if (!g) return null;
   const mk = (t, src) => { const sh = g.createShader(t); g.shaderSource(sh, src); g.compileShader(sh); if (!g.getShaderParameter(sh, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(sh)); return sh; };
   const p = g.createProgram();
@@ -844,7 +902,12 @@ function makeGLContext(canvas) {
   g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
   g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, 1, 1, 0, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
   g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, true);
-  return { gl: g, U: u, prog: p, tex, dummy, lastBitmap: new Array(MAXL).fill(null) };
+  return { gl: g, U: u, prog: p, tex, dummy, lost: false, ver: new Array(MAXL).fill(-1) };   // ver: uploaded content version per layer
+}
+// GPU reset, driver update, display change …: rebuild the context instead of staying black
+function guardContext(canvas, get, set) {
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); const c = get(); if (c) c.lost = true; });
+  canvas.addEventListener('webglcontextrestored', () => { try { set(makeGLContext(canvas)); } catch (e) { console.error(e); } });
 }
 let mainCtx = null;
 // Switches the globals gl/U/textures to a context (the render functions are context-agnostic)
@@ -862,15 +925,30 @@ const slots = Array.from({ length: MAXL }, (_, i) => {
   document.body.appendChild(video);
   const s = { i, type: 'test', canvas, ctx: canvas.getContext('2d'), video, stream: null, url: null, w: 1280, h: 720, status: T('Test pattern'),
               tex: null, label: LABELS[i], color: COLORS[i],
-              bitmap: null, pending: null, dirty: false, origW: 0, origH: 0, subUUID: '', fill: [0, 0, 0] };
+              bitmap: null, pending: null, origW: 0, origH: 0, subUUID: '',
+              src: null, ver: 0,         // current drawable and its content version (textures are uploaded only when ver changes)
+              tok: 0,                    // changes with every source switch; late async results of an old source are dropped
+              testT: 0, testKey: -1, phKey: null, vfT: 0, vfTime: -1, pollT: 0,
+              fill: [0, 0, 0], fillGoal: [0, 0, 0], fillKey: '', fillT: 0 };
   const upd = () => { if (s.type !== 'test' && video.videoWidth) { s.w = video.videoWidth; s.h = video.videoHeight; s.status = `${s.name || s.type} · ${s.w}×${s.h}`; refreshStatus(); } };
   video.addEventListener('loadedmetadata', upd); video.addEventListener('resize', upd);
+  video.addEventListener('error', () => {
+    if (s.type !== 'file' || !video.error) return;
+    placeholder(i, Tf('Cannot play “{0}” – the browser does not support this file or codec (use H.264 MP4 or VP9/AV1 WebM; ProRes and HAP do not work).', s.name)); syncUI();
+  });
+  // Counts real video frames, so a 30 fps clip is uploaded 30× per second and not at the display rate
+  if (video.requestVideoFrameCallback) {
+    const onFrame = () => { if (s.stream || s.url) { s.src = video; s.ver++; s.vfT = performance.now(); s.vfTime = video.currentTime; } video.requestVideoFrameCallback(onFrame); };
+    video.requestVideoFrameCallback(onFrame);
+  }
   return s;
 });
 let dummyTex = null;
 function stopSlot(s) {
+  s.tok++;
   if (s.type === 'syphon') bridgeSend({ cmd: 'unsubscribe', slot: s.i });
-  s.img = null; s.kind = null;
+  s.src = null; s.kind = null; s.frame = null;
+  s.testKey = -1; s.phKey = null; s.fillKey = ''; s.vfTime = -1;
   if (s.bitmap) { s.bitmap.close(); s.bitmap = null; }
   if (s.pending) { s.pending.close(); s.pending = null; }
   s.subUUID = ''; s.origW = 0; s.origH = 0;
@@ -898,16 +976,17 @@ function attachStream(i, stream, type, name) {
   stream.getVideoTracks().forEach(t => t.onended = () => { placeholder(i, 'Capture ended – restart with “Choose window / screen”'); syncUI(); });
 }
 async function connectCamera(i) {
-  const L = state.layers[i];
+  const L = state.layers[i], tok = ++slots[i].tok;
   try {
     const v = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
     if (L.deviceId) v.deviceId = { exact: L.deviceId };
     const stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+    if (tok !== slots[i].tok) { stream.getTracks().forEach(t => t.stop()); return; }   // source was switched meanwhile
     const tr = stream.getVideoTracks()[0];
     L.deviceId = tr.getSettings().deviceId || L.deviceId;
-    attachStream(i, stream, 'camera', tr.label || 'Kamera');
+    attachStream(i, stream, 'camera', tr.label || T('Camera'));
     await refreshDevices();
-  } catch (e) { placeholder(i, Tf('Camera error: {0}', e.name + (e.message ? ' – ' + e.message : ''))); }
+  } catch (e) { if (tok !== slots[i].tok) return; placeholder(i, Tf('Camera error: {0}', e.name + (e.message ? ' – ' + e.message : ''))); }
   syncUI(); save();
 }
 async function connectScreen(i) {
@@ -916,10 +995,13 @@ async function connectScreen(i) {
     placeholder(i, 'Window capture is not supported by this browser (getDisplayMedia). Please use Chrome or Safari.');
     syncUI(); return;
   }
+  const tok = ++slots[i].tok;
   try {
     const stream = await md.getDisplayMedia({ video: { frameRate: { ideal: 30 } }, audio: false });
-    attachStream(i, stream, 'screen', stream.getVideoTracks()[0].label || 'Bildschirm');
+    if (tok !== slots[i].tok) { stream.getTracks().forEach(t => t.stop()); return; }
+    attachStream(i, stream, 'screen', stream.getVideoTracks()[0].label || T('Screen capture'));
   } catch (e) {
+    if (tok !== slots[i].tok) return;
     const hint = /user gesture|user activation/i.test(e.message)
       ? T(' – the browser requires a direct click on the button')
       : e.name === 'NotAllowedError'
@@ -931,21 +1013,77 @@ async function connectScreen(i) {
 }
 function connectFile(i, file) {
   if (!file) return;
+  const L = state.layers[i];
+  L.fileId = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); L.fileName = file.name;
+  fileStore.put(L.fileId, file);
+  playFile(i, file);
+  save();
+}
+function playFile(i, file) {
   const s = slots[i]; stopSlot(s);
+  const tok = s.tok;
   s.name = file.name; s.status = file.name; s.url = URL.createObjectURL(file);
   state.layers[i].srcType = 'file';
   const isImage = (file.type || '').startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|avif|svg|tiff?)$/i.test(file.name);
   if (isImage) {            // photo/graphic: upload once as a texture
     s.type = 'image'; s.kind = 'image';
     const img = new Image();
-    img.onload = () => { s.img = img; s.w = img.naturalWidth; s.h = img.naturalHeight; s.dirty = true; s.status = `${file.name} · ${s.w}×${s.h}`; refreshStatus(); syncUI(); };
-    img.onerror = () => { placeholder(i, Tf('Could not load image: {0}', file.name)); syncUI(); };
+    img.onload = () => {
+      if (tok !== s.tok) return;
+      s.w = img.naturalWidth; s.h = img.naturalHeight; s.status = `${file.name} · ${s.w}×${s.h}`;
+      const max = gl.getParameter(gl.MAX_TEXTURE_SIZE), k = max / Math.max(s.w, s.h);
+      if (k < 1) {          // larger than the GPU allows: scale down instead of showing black
+        const cv = document.createElement('canvas'); cv.width = Math.floor(s.w * k); cv.height = Math.floor(s.h * k);
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); s.src = cv;
+      } else s.src = img;
+      s.ver++; syncUI();
+    };
+    img.onerror = () => { if (tok === s.tok) { placeholder(i, Tf('Could not load image: {0}', file.name)); syncUI(); } };
     img.src = s.url;
   } else {                  // video: loops automatically, transport via play/pause and timeline
     s.type = 'file'; s.kind = 'video';
     s.video.src = s.url; s.video.loop = true; s.video.play().catch(() => {});
   }
   syncUI();
+}
+// Remembers chosen files in the browser (IndexedDB, this computer only) so that layers survive a reload.
+// Files above the limit are kept for the running session only.
+const fileStore = (() => {
+  const LIMIT = 500e6, session = new Map();
+  let dbp = null;
+  const db = () => dbp || (dbp = new Promise((ok, no) => {
+    const r = indexedDB.open('hopedomesim', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('files');
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  }));
+  const run = async (mode, fn) => {
+    const store = (await db()).transaction('files', mode).objectStore('files');
+    return new Promise((ok, no) => { const r = fn(store); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  };
+  return {
+    put(id, file) { session.set(id, file); if (!DEMO && file.size <= LIMIT) run('readwrite', st => st.put(file, id)).catch(e => console.warn('File not remembered:', e)); },
+    async get(id) { return session.get(id) || (DEMO ? null : run('readonly', st => st.get(id)).catch(() => null)); },
+    async prune(keep) { if (DEMO) return; try { for (const id of await run('readonly', st => st.getAllKeys())) if (!keep.has(id)) await run('readwrite', st => st.delete(id)); } catch (e) {} },
+  };
+})();
+async function loadStoredFile(i) {
+  const L = state.layers[i], id = L.fileId, s = slots[i];
+  placeholder(i, 'Choose file …');
+  const tok = s.tok, file = id ? await fileStore.get(id) : null;
+  if (tok !== s.tok) return;
+  if (file) playFile(i, file);
+  else if (L.fileName) s.status = Tf('“{0}” – please choose the file again', L.fileName);
+  syncUI();
+}
+// (Re)connects the source described by the layer state – used at start-up, after an import and by undo/redo
+function restoreSource(i) {
+  const L = state.layers[i];
+  if (!L.used) placeholder(i, 'Test pattern');
+  else if (L.srcType === 'camera') connectCamera(i);
+  else if (L.srcType === 'syphon') connectSyphon(i);
+  else if (L.srcType === 'screen') placeholder(i, 'Ready – click “Choose window / screen …” below (the browser requires a direct click).');
+  else if (L.srcType === 'file') loadStoredFile(i);
+  else useTest(i);
 }
 /* ───── Syphon bridge (WebSocket to ./bridge/syphon-bridge) ───── */
 const bridge = { ws: null, ok: false, servers: [], out: { master: false, view: false }, statusEl: null, outEl: null };
@@ -964,7 +1102,7 @@ function bridgeStatus() {
   }
   syncUI();
 }
-function serverLabel(sv) { return (sv.app ? sv.app + ' – ' : '') + (sv.name || '(ohne Namen)'); }
+function serverLabel(sv) { return (sv.app ? sv.app + ' – ' : '') + (sv.name || T('(unnamed)')); }
 function findServer(L) {
   return bridge.servers.find(v => v.uuid === L.syphonUUID) ||
          bridge.servers.find(v => L.syphonName && v.name === L.syphonName && v.app === L.syphonApp) || null;
@@ -1000,28 +1138,47 @@ function renderServers() {
   });
 }
 function outStartMsg(k) { bridgeSend({ cmd: 'out_start', id: OUT_ID[k], name: state.out[k].name }); }
+// Decodes one JPEG at a time and always continues with the newest one (no backlog, no reordering)
+function decodeFrame(s) {
+  const u8 = s.frame, tok = s.tok;
+  s.frame = null; s.decoding = true;
+  createImageBitmap(new Blob([u8.subarray(1)], { type: 'image/jpeg' }), { imageOrientation: 'flipY' }).then(bm => {
+    if (tok !== s.tok) { bm.close(); return; }
+    if (s.pending) s.pending.close();
+    s.pending = bm;
+    if (!s.origW) { s.w = bm.width; s.h = bm.height; }
+  }).catch(() => {}).finally(() => { s.decoding = false; if (s.frame) decodeFrame(s); });
+}
+let bridgeRetry = 0, bridgeWait = 2000;
+function bridgeLater() { clearTimeout(bridgeRetry); bridgeRetry = setTimeout(bridgeConnect, bridgeWait); bridgeWait = Math.min(bridgeWait * 1.3, 6000); }
+// Nothing is subscribed or published any more; both are set up again when the connection is back
+function bridgeDown() {
+  bridge.ok = false; bridge.out.master = bridge.out.view = false; bridge.servers = [];
+  slots.forEach(s => { s.subUUID = ''; });
+  renderServers(); bridgeStatus();
+}
 function bridgeConnect() {
   if (bridge.ws && bridge.ws.readyState < 2) return;
+  clearTimeout(bridgeRetry);
   let ws;
-  try { ws = new WebSocket(bridgeURL()); } catch (e) { setTimeout(bridgeConnect, 3000); return; }
+  try { ws = new WebSocket(bridgeURL()); } catch (e) { bridgeLater(); return; }
   ws.binaryType = 'arraybuffer'; bridge.ws = ws;
   ws.onopen = () => {
-    bridge.ok = true; bridgeStatus();
+    if (bridge.ws !== ws) return;
+    bridgeWait = 2000; bridge.ok = true; bridgeStatus();
     bridgeSend({ cmd: 'list' });
     ['master', 'view'].forEach(k => { if (state.out[k].on) outStartMsg(k); });
   };
-  ws.onclose = () => { bridge.ok = false; bridge.out.master = bridge.out.view = false; bridge.servers = []; slots.forEach(s => { s.subUUID = ''; }); renderServers(); bridgeStatus(); setTimeout(bridgeConnect, 2000); };
+  ws.onclose = () => {
+    if (bridge.ws !== ws) return;   // an old socket closing late must not reset the new connection
+    bridgeDown(); bridgeLater();
+  };
   ws.onerror = () => {};
   ws.onmessage = ev => {
     if (typeof ev.data !== 'string') {
       const u8 = new Uint8Array(ev.data), s = slots[u8[0]];
       if (!s || s.type !== 'syphon') return;
-      createImageBitmap(new Blob([u8.subarray(1)], { type: 'image/jpeg' }), { imageOrientation: 'flipY' }).then(bm => {
-        if (s.type !== 'syphon') { bm.close(); return; }
-        if (s.pending) s.pending.close();
-        s.pending = bm;
-        if (!s.origW) { s.w = bm.width; s.h = bm.height; }
-      }).catch(() => {});
+      s.frame = u8; if (!s.decoding) decodeFrame(s);
       return;
     }
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
@@ -1035,7 +1192,7 @@ function bridgeConnect() {
       const L = state.layers[m.slot];
       s.status = `${L.syphonApp ? L.syphonApp + ' – ' : ''}${L.syphonName || 'Syphon'} · ${m.w}×${m.h}`;
       syncUI();
-    } else if (m.type === 'out') { bridge.out[m.id === 1 ? 'view' : 'master'] = !!m.active; bridgeStatus(); }
+    } else if (m.type === 'out') { const k = m.id === 1 ? 'view' : 'master'; bridge.out[k] = !!m.active; outFbos[k].sig = null; bridgeStatus(); housekeeping(); }
     else if (m.type === 'error') {
       const msg = Tf('Error: {0}', T(BRIDGE_ERR[m.code] || m.message));
       if (m.slot != null && slots[m.slot]) { slots[m.slot].status = msg; refreshStatus(); }
@@ -1047,6 +1204,11 @@ let devices = [];
 async function refreshDevices() {
   try { devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch (e) { devices = []; }
   renderDevices();
+}
+// A camera that was unplugged and plugged in again reconnects by itself
+async function onDeviceChange() {
+  await refreshDevices();
+  state.layers.forEach((L, i) => { if (L.used && L.srcType === 'camera' && slots[i].type !== 'camera' && devices.some(d => d.deviceId && d.deviceId === L.deviceId)) connectCamera(i); });
 }
 // ───── Syphon placeholder (shown while a Syphon layer has no frame) ─────
 function syphonPlaceholderKey() { return !IS_LOCAL ? 'hosted' : bridge.ok ? 'waiting' : 'nobridge'; }
@@ -1198,20 +1360,26 @@ const ICON = (() => {
     lock: svg('<rect x="3.6" y="7.2" width="8.8" height="6.2" rx="1.2"/><path d="M5.6 7.2V5.4a2.4 2.4 0 0 1 4.8 0v1.8"/>'),
     extend: svg('<rect x="5.4" y="5.4" width="5.2" height="5.2" rx=".9"/><path d="M8 1.6v2.2M8 12.2v2.2M1.6 8h2.2M12.2 8h2.2"/>'),
     unlock: svg('<rect x="3.6" y="7.2" width="8.8" height="6.2" rx="1.2"/><path d="M5.6 7.2V5.4a2.4 2.4 0 0 1 4.6-.9"/>'),
+    undo: svg('<path d="M5.6 3 2.8 5.8l2.8 2.8"/><path d="M3 5.8h6.2a3.6 3.6 0 0 1 0 7.2H6"/>'),
+    redo: svg('<path d="M10.4 3l2.8 2.8-2.8 2.8"/><path d="M13 5.8H6.8a3.6 3.6 0 0 0 0 7.2H10"/>'),
     x: svg('<path d="M4.4 4.4l7.2 7.2M11.6 4.4l-7.2 7.2"/>'),
     play: svg('<path d="M5 3.6v8.8l7-4.4z" fill="currentColor"/>'),
     pause: svg('<path d="M5.2 3.5v9M10.8 3.5v9" stroke-width="2"/>'),
     grip: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="6" cy="4" r="1.2"/><circle cx="10" cy="4" r="1.2"/><circle cx="6" cy="8" r="1.2"/><circle cx="10" cy="8" r="1.2"/><circle cx="6" cy="12" r="1.2"/><circle cx="10" cy="12" r="1.2"/></svg>',
   };
 })();
-const syncs = [];
-function syncUI() { syncs.forEach(f => f()); refreshStatus(); }
+// Functions that copy the state into the controls. Those of the layer cards are kept per layer, because only the
+// selected card is visible – syncing all eight on every mouse move would be wasted work.
+const syncs = [], layerSyncs = Array.from({ length: MAXL }, () => []);
+let syncTarget = syncs;
+function onSync(f) { syncTarget.push(f); }
+function syncUI() { syncs.forEach(f => f()); layerSyncs[state.sel].forEach(f => f()); refreshStatus(); }
 function mkSlider(parent, label, obj, key, min, max, step, opt = {}) {
   const row = h('div', 'row'), lab = h('label', null, label), inp = h('input'), out = h('span', 'val');
   inp.type = 'range'; inp.min = min; inp.max = max; inp.step = step;
   const upd = () => { inp.value = obj[key]; out.textContent = opt.fmt ? opt.fmt(obj[key]) : (Math.round(obj[key] * 100) / 100); if (opt.disabled) inp.disabled = opt.disabled(); };
   inp.addEventListener('input', () => { obj[key] = parseFloat(inp.value); if (opt.onInput) opt.onInput(); syncUI(); save(); });
-  syncs.push(upd); upd();
+  onSync(upd); upd();
   row.append(lab, inp, out); parent.append(row);
   return { inp, upd };
 }
@@ -1220,7 +1388,7 @@ function mkSelect(parent, label, obj, key, options, onChange) {
   options.forEach(([v, t]) => { const o = h('option', null, t); o.value = v; sel.append(o); });
   const num = typeof obj[key] === 'number';
   sel.addEventListener('change', () => { obj[key] = num ? Number(sel.value) : sel.value; if (onChange) onChange(); syncUI(); save(); });
-  syncs.push(() => { sel.value = obj[key]; });
+  onSync(() => { sel.value = obj[key]; });
   sel.value = obj[key];
   row.append(lab, sel); parent.append(row);
   return { sel, row };
@@ -1229,7 +1397,7 @@ function mkCheck(parent, label, obj, key, onChange) {
   const row = h('label', 'chk'), c = h('input');
   c.type = 'checkbox';
   c.addEventListener('change', () => { obj[key] = c.checked; if (onChange) onChange(); syncUI(); save(); });
-  syncs.push(() => { c.checked = !!obj[key]; });
+  onSync(() => { c.checked = !!obj[key]; });
   c.checked = !!obj[key];
   row.append(c, document.createTextNode(T(label))); parent.append(row);
 }
@@ -1239,7 +1407,7 @@ function mkBtns(parent, list) {
   parent.append(w); return w;
 }
 const statusEls = [], deviceSels = [], serverSels = [], cards = [], transports = [];
-setInterval(() => transports.forEach(f => f()), 200);
+setInterval(() => { if (transports[state.sel]) transports[state.sel](); }, 200);
 function refreshStatus() { statusEls.forEach((el, i) => { el.textContent = slots[i].status; }); }
 function renderDevices() {
   deviceSels.forEach((sel, i) => {
@@ -1253,17 +1421,19 @@ function renderDevices() {
 function selectLayer(i) {
   state.sel = i;
   cards.forEach((c, n) => c.classList.toggle('on', n === i && state.layers[n].used));
+  layerSyncs[i].forEach(f => f());
   updateLayerList();
 }
 function addLayer() {
   const id = state.layers.findIndex(L => !L.used);
-  if (id < 0) return;
+  if (id < 0) return -1;
   const L = state.layers[id];
   deepAssign(L, defLayer(id));
   L.used = true;
   useTest(id);
   state.order.push(id);
   selectLayer(id); syncUI(); save();
+  return id;
 }
 function removeLayer(id) {
   const L = state.layers[id];
@@ -1357,7 +1527,7 @@ function buildLayerList(parent) {
   addBtn.style.marginTop = '4px';
   addBtn.addEventListener('click', addLayer);
   parent.append(addBtn);
-  syncs.push(updateLayerList);
+  onSync(updateLayerList);
 }
 function updateLayerList() {
   if (!listEl) return;
@@ -1413,9 +1583,9 @@ function buildLayer(i) {
   const nameRow = h('div', 'row two'), nameIn = h('input'); nameIn.type = 'text';
   nameIn.style.cssText = 'width:100%;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px 7px;font:inherit';
   nameIn.addEventListener('input', () => { L.name = nameIn.value; syncUI(); save(); });
-  syncs.push(() => { if (document.activeElement !== nameIn) nameIn.value = L.name; });
+  onSync(() => { if (document.activeElement !== nameIn) nameIn.value = L.name; });
   nameRow.append(h('label', null, 'Name'), nameIn); card.append(nameRow);
-  syncs.push(() => card.classList.toggle('locked', !!L.locked));
+  onSync(() => card.classList.toggle('locked', !!L.locked));
   const body = h('div', 'lockable'); card.append(body);
 
   body.append(h('h4', null, 'Source'));
@@ -1426,7 +1596,7 @@ function buildLayer(i) {
     else if (L.srcType === 'syphon') connectSyphon(i);
     else if (L.srcType === 'camera') connectCamera(i);
     else if (L.srcType === 'screen') { placeholder(i, 'Ready – click “Choose window / screen …” below (the browser requires a direct click).'); }
-    else { useTest(i, 'Choose file …'); L.srcType = 'file'; }
+    else loadStoredFile(i);
   });
   const tk = mkSelect(body, 'Test pattern', L, 'testKind', [[0, '16:9 rectangle'], [1, '2:1 panorama (equirect)'], [2, '1:1 domemaster (fisheye)']], () => {
     if (L.testKind) L.mapping = L.testKind === 1 ? 3 : 4; else if (L.mapping >= 3) L.mapping = 0;
@@ -1453,6 +1623,7 @@ function buildLayer(i) {
   }], ['Reconnect', () => connectCamera(i)]]);
   const scrBtns = mkBtns(body, [['Choose window / screen …', () => connectScreen(i)]]);
   const fileRow = h('div', 'row two'), fin = h('input'); fin.type = 'file'; fin.accept = 'video/*,image/*';
+  fin.addEventListener('click', () => { fin.value = ''; });   // so that the same file can be chosen again
   fin.addEventListener('change', () => connectFile(i, fin.files[0]));
   fileRow.append(h('label', null, 'File'), fin); body.append(fileRow);
   const st = h('div', 'status'); body.append(st); statusEls[i] = st;
@@ -1480,8 +1651,8 @@ function buildLayer(i) {
   window.addEventListener('pointerup', () => { scrubbing = false; });
   tl.addEventListener('input', () => { const v = slots[i].video; if (isFinite(v.duration)) { v.currentTime = parseFloat(tl.value); } updTransport(); });
   transports.push(updTransport);
-  syncs.push(updTransport);
-  syncs.push(() => {
+  onSync(updTransport);
+  onSync(() => {
     tk.row.classList.toggle('hide', L.srcType !== 'test');
     syRow.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
     syRes.row.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
@@ -1506,7 +1677,7 @@ function buildLayer(i) {
   [['Crop left', 'l'], ['Crop right', 'r'], ['Crop top', 't'], ['Crop bottom', 'b']].forEach(([n, k]) =>
     mkSlider(body, n, cp, k, 0, 0.95, 0.005, { fmt: v => Math.round(v * 100) + '%' }));
   const cropInfo = h('div', 'status'); body.append(cropInfo);
-  syncs.push(() => {
+  onSync(() => {
     const sl = slots[i], cw = L.crop[2] - L.crop[0], ch = L.crop[3] - L.crop[1];
     cropInfo.textContent = Tf('Region: {0} % × {1} %', Math.round(cw * 100), Math.round(ch * 100)) + (sl.w ? Tf('  ({0} × {1} px)', Math.round(sl.w * cw), Math.round(sl.h * ch)) : '');
   });
@@ -1526,7 +1697,7 @@ function buildLayer(i) {
     presetRow.append(b); return [b, c];
   });
   body.append(presetRow);
-  syncs.push(() => presetBtns.forEach(([b, c]) => b.classList.toggle('on', c.every((v, k) => Math.abs(v - L.crop[k]) < 0.004))));
+  onSync(() => presetBtns.forEach(([b, c]) => b.classList.toggle('on', c.every((v, k) => Math.abs(v - L.crop[k]) < 0.004))));
   const fl = h('div', 'chk'); body.append(fl);
   mkCheck(body, 'Flip horizontally', L, 'flipX');
   mkCheck(body, 'Flip vertically', L, 'flipY');
@@ -1550,10 +1721,10 @@ function buildLayer(i) {
   const kH = mkSlider(body, 'Keystone horizontal', L, 'keyH', -0.9, 0.9, 0.01, { fmt: v => (v > 0 ? '+' : '') + Math.round(v * 100) + '%' });
   const kTip = h('div', 'status', 'Keystone vertical: + = narrower at top, − = wider at top. Keystone horizontal: + = right edge lower, − = left edge lower. Fine-tune with the corner handles in the viewport.');
   body.append(kTip);
-  syncs.push(() => { const off = L.mapping >= 3; [kV, kH].forEach(k => k.inp.parentElement.classList.toggle('hide', off)); kTip.classList.toggle('hide', off); });
+  onSync(() => { const off = L.mapping >= 3; [kV, kH].forEach(k => k.inp.parentElement.classList.toggle('hide', off)); kTip.classList.toggle('hide', off); });
   mkBtns(body, [['Reset distortion', () => { L.ox.fill(0); L.oy.fill(0); L.keyH = 0; L.keyV = 0; syncUI(); save(); }]]);
   const info = h('div', 'info'); body.append(info);
-  syncs.push(() => {
+  onSync(() => {
     const G = geom(L), R = state.dome.diameter / 2, s = slots[i];
     const srcW = s.w * (L.crop[2] - L.crop[0]);
     let t;
@@ -1584,7 +1755,7 @@ function buildLayer(i) {
     mkSlider(body, '  ' + T(n), L.fe, k, 0, 0.5, 0.005, { fmt: fmtF }));
   mkSlider(body, 'Falloff', L, 'fCurve', 0, 1, 0.01, { fmt: v => T(v < 0.45 ? 'compact' : v > 0.55 ? 'wide' : 'normal') });
   body.append(h('div', 'status', 'Edge feather = width of the transition (100 % reaches the image center). Falloff = curve shape: compact keeps the image bright up to near the edge and fades quickly there, wide darkens gently over the whole edge zone.'));
-  syncs.push(() => {
+  onSync(() => {
     fAll.inp.parentElement.classList.toggle('hide', !!L.feSplit);
     fSides.forEach(f => f.inp.parentElement.classList.toggle('hide', !L.feSplit));
   });
@@ -1634,25 +1805,56 @@ function applyProjectTitle() {
   const n = (state.project || '').trim();
   document.title = (n ? n + ' – ' : '') + 'HOPE Dome Sim';
 }
+// Replaces the whole state (preset import, reset) and reconnects the sources. Running outputs keep running.
+function applyState(p) {
+  flushSave();
+  const on = { master: state.out.master.on, view: state.out.view.on }, names = state.out.master.name + '|' + state.out.view.name;
+  state.layers.forEach(L => { L.used = false; });
+  deepAssign(state, p);
+  for (const k of ['master', 'view']) state.out[k].on = on[k];
+  if (names !== state.out.master.name + '|' + state.out.view.name) ['master', 'view'].forEach(k => { if (on[k]) outStartMsg(k); });
+  sanitizeOrder();
+  state.layers.forEach((_, i) => restoreSource(i));
+  selectLayer(state.sel); setView(state.view); setShowUI(state.showUI); setShowMode(state.show.on); save();
+}
+function importPreset(text) {
+  try {
+    const p = JSON.parse(text);
+    if (!p || !Array.isArray(p.layers)) throw new Error(T('not a HOPE Dome Sim preset'));
+    applyState(p);
+  } catch (e) { alert(Tf('Invalid preset: {0}', e.message)); }
+}
+function download(blob, name) {
+  const a = h('a'); a.download = (projectSlug() ? projectSlug() + '_' : '') + name;
+  a.href = URL.createObjectURL(blob);
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
 function buildPanel() {
   // ───── left: layers ─────
   const brand = h('div', 'brand'); brand.innerHTML = '<b>HOPE</b> Dome Sim';
   const sw = h('span', 'langsw'); sw.title = T('Language');
   ['de', 'en'].forEach(l => {
     const b = h('button', l === LANG ? 'on' : ''); b.type = 'button'; b.textContent = l.toUpperCase();
-    b.addEventListener('click', () => { try { localStorage.setItem(LANG_KEY, l); } catch (e) {} location.reload(); });
+    b.addEventListener('click', () => { try { localStorage.setItem(LANG_KEY, l); } catch (e) {} leaving = true; location.reload(); });
     sw.append(b);
   });
   brand.append(sw); panelL.append(brand);
   const projIn = h('input', 'projname'); projIn.type = 'text'; projIn.placeholder = T('Project name'); projIn.spellcheck = false;
   projIn.maxLength = 80; projIn.setAttribute('aria-label', T('Project name'));
   projIn.addEventListener('input', () => { state.project = projIn.value; applyProjectTitle(); save(); });
-  syncs.push(() => { if (document.activeElement !== projIn) projIn.value = state.project || ''; applyProjectTitle(); });
+  onSync(() => { if (document.activeElement !== projIn) projIn.value = state.project || ''; applyProjectTitle(); });
   panelL.append(projIn);
   const staticSec = title => { const box = h('div', 'staticsec'); box.append(h('div', 'seclabel', title)); panelL.append(box); return box; };
-  buildLayerList(staticSec('Layers'));
+  const laySec = staticSec('Layers'), ur = h('span', 'undo');
+  hist.els = [[ICON.undo, 'Undo (Cmd/Ctrl+Z)', undo], [ICON.redo, 'Redo (Shift+Cmd/Ctrl+Z)', redo]].map(([ic, tip, fn]) => {
+    const b = h('button'); b.type = 'button'; b.innerHTML = ic; b.title = T(tip); b.setAttribute('aria-label', T(tip));
+    b.addEventListener('click', fn); ur.append(b); return b;
+  });
+  laySec.firstChild.append(ur); historyButtons();
+  buildLayerList(laySec);
   const selBody = staticSec('Layer settings');
-  for (let i = 0; i < MAXL; i++) { const c = buildLayer(i); selBody.append(c); cards.push(c); }
+  for (let i = 0; i < MAXL; i++) { syncTarget = layerSyncs[i]; const c = buildLayer(i); selBody.append(c); cards.push(c); }
+  syncTarget = syncs;
 
   // ───── right: output & view ─────
   const d = state.dome, cm = state.cam, o = state.out;
@@ -1660,18 +1862,14 @@ function buildPanel() {
   // Preset: fixed bar at the very top (not collapsible)
   const pb = h('div', 'presetbar'); pb.append(h('div', 'presetlabel', 'Preset')); panelR.append(pb);
   mkBtns(pb, [
-    ['Export', () => {
-      const a = h('a'); a.download = (projectSlug() ? projectSlug() + '_' : '') + 'hope-dome-sim-preset.json';
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' }));
-      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    }],
+    ['Export', () => download(new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' }), 'hope-dome-sim-preset.json')],
     ['Import', () => {
       const f = h('input'); f.type = 'file'; f.accept = '.json,application/json';
       f.onchange = async () => {
-        try { deepAssign(state, JSON.parse(await f.files[0].text())); state.layers.forEach((L, i) => { if (L.srcType !== 'camera') L.srcType = 'test'; useTest(i); }); sanitizeOrder(); selectLayer(state.sel); syncUI(); save(); } catch (e) { alert(Tf('Invalid preset: {0}', e.message)); }
+        if (f.files[0]) importPreset(await f.files[0].text());
       }; f.click();
     }],
-    ['Reset all', () => { deepAssign(state, defState()); state.layers.forEach((_, i) => useTest(i)); sanitizeOrder(); selectLayer(state.sel); syncUI(); save(); }],
+    ['Reset all', () => { if (confirm(T('Reset layers, dome, view and outputs? Only the layers can be restored with undo.'))) applyState(defState()); }],
   ]);
 
   const vb = mkSection(panelR, 'View & dome');
@@ -1679,7 +1877,7 @@ function buildPanel() {
   mkSlider(vb, 'Eye height', d, 'eyeH', 0.4, 2.2, 0.01, { fmt: v => v.toFixed(2) + ' m' });
   mkSlider(vb, 'Dome rim', d, 'spring', 0, 3, 0.01, { fmt: v => v.toFixed(2) + ' m' });
   const offRow = h('div', 'status'); vb.append(offRow);
-  syncs.push(() => { const off = d.eyeH - d.spring; offRow.textContent = Tf('Eye to dome center: {0}{1} m  (dome rim = height above floor; wall below)', off >= 0 ? '+' : '−', Math.abs(off).toFixed(2)); });
+  onSync(() => { const off = d.eyeH - d.spring; offRow.textContent = Tf('Eye to dome center: {0}{1} m  (dome rim = height above floor; wall below)', off >= 0 ? '+' : '−', Math.abs(off).toFixed(2)); });
   mkBtns(vb, [['Dome rim at eye height', () => { d.spring = d.eyeH; syncUI(); save(); }]]);
   const seat = mkSlider(vb, 'Seat: distance', d, 'seatDist', 0, d.diameter / 2 * 0.9, 0.1, { fmt: v => v.toFixed(1) + ' m' });
   seat.inp.max = (d.diameter / 2 * 0.9).toFixed(1);
@@ -1698,13 +1896,14 @@ function buildPanel() {
   // Domemaster window: always visible, compact (rate + resolution in one row, grid/tools as toggles)
   const wb = h('div', 'staticsec'); wb.append(h('div', 'seclabel', 'Domemaster window')); panelR.append(wb);
   mkBtns(wb, [['Open domemaster in its own window', openDomeWindow]]);
+  mkBtns(wb, [['Save domemaster as PNG', saveMasterPNG]]);
   const miniSel = (label, obj, key, opts) => {
     const wrap = h('label', 'mini'); wrap.append(h('span', null, label));
     const sel = h('select');
     opts.forEach(([v, t]) => { const o = h('option', null, t); o.value = v; sel.append(o); });
     sel.value = obj[key];
     sel.addEventListener('change', () => { obj[key] = Number(sel.value); syncUI(); save(); });
-    syncs.push(() => { sel.value = obj[key]; });
+    onSync(() => { sel.value = obj[key]; });
     wrap.append(sel); return wrap;
   };
   const r2 = h('div', 'row2sel');
@@ -1716,7 +1915,7 @@ function buildPanel() {
     const b = h('button', 'chip'); b.type = 'button'; b.title = T(tip);
     b.append(h('span', null, label));
     b.addEventListener('click', () => { obj[key] = !obj[key]; syncUI(); save(); });
-    syncs.push(() => b.classList.toggle('on', !!obj[key]));
+    onSync(() => b.classList.toggle('on', !!obj[key]));
     return b;
   };
   chips.append(chip('Grid', 'Show grid in the domemaster window (strength and resolution as in the view)', state.win, 'grid'),
@@ -1727,13 +1926,14 @@ function buildPanel() {
 
   const sb = mkSection(panelR, 'Syphon');
   bridge.statusEl = h('div', 'status'); sb.append(bridge.statusEl);
-  mkBtns(sb, [['Reconnect bridge', () => { try { bridge.ws && bridge.ws.close(); } catch (e) {} setTimeout(bridgeConnect, 50); }]]);
+  mkBtns(sb, [['Reconnect bridge', () => { const old = bridge.ws; bridge.ws = null; try { if (old) old.close(); } catch (e) {} bridgeDown(); bridgeWait = 2000; bridgeConnect(); }]]);
   const outBlock = (key, title, ratio) => {
     const oo = o[key];
     mkCheck(sb, title, oo, 'on', () => { if (oo.on) outStartMsg(key); else bridgeSend({ cmd: 'out_stop', id: OUT_ID[key] }); });
     const row = h('div', 'row two'), inp = h('input'); inp.type = 'text'; inp.value = oo.name;
     inp.style.cssText = 'width:100%;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font:inherit';
     inp.addEventListener('change', () => { oo.name = inp.value.trim() || oo.name; if (oo.on) outStartMsg(key); save(); });
+    onSync(() => { if (document.activeElement !== inp) inp.value = oo.name; });
     row.append(h('label', null, 'Server name'), inp); sb.append(row);
     mkSelect(sb, 'Size', oo, 'size', ratio === 1
       ? [[512, '512 × 512'], [1024, '1024 × 1024'], [1536, '1536 × 1536'], [2048, '2048 × 2048']]
@@ -1767,12 +1967,14 @@ function buildPanel() {
 const geoms = new Array(MAXL).fill(null);
 const mat = new Float32Array(9 * MAXL), v3 = { C: new Float32Array(3 * MAXL), R: new Float32Array(3 * MAXL), Uu: new Float32Array(3 * MAXL) };
 let uiDirty = false;
-const outFbos = { master: { fbo: null, tex: null, w: 0, h: 0, buf: null }, view: { fbo: null, tex: null, w: 0, h: 0, buf: null } };
+const newOut = () => ({ fbo: null, tex: null, sync: null, w: 0, h: 0, buf: null, sig: null, sentT: 0 });
+const outFbos = { master: newOut(), view: newOut() };
 const lastOut = { master: 0, view: 0 };
 function ensureFbo(f, id, w, h) {
   if (f.w === w && f.h === h) return;
   if (f.tex) gl.deleteTexture(f.tex);
   if (f.fbo) gl.deleteFramebuffer(f.fbo);
+  if (f.sync) { gl.deleteSync(f.sync); f.sync = null; }
   f.tex = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0 + MAXL + 2);
   gl.bindTexture(gl.TEXTURE_2D, f.tex);
@@ -1782,7 +1984,7 @@ function ensureFbo(f, id, w, h) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, f.tex, 0);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  f.w = w; f.h = h;
+  f.w = w; f.h = h; f.sig = null;
   f.buf = new Uint8Array(12 + w * h * 4);
   const dv = new DataView(f.buf.buffer); dv.setUint32(0, id, true); dv.setUint32(4, w, true); dv.setUint32(8, h, true);
 }
@@ -1836,27 +2038,53 @@ function pass(w, h, o) {
 // Grid resolution: [azimuth step°, elevation step°]
 const GRID_RES = [[45, 30], [30, 15], [15, 10], [10, 5]];
 const viewIdx = v => v === 'inside' ? 0 : v === 'outside' ? 1 : 2;
-function sendOutput(t) {
+// Which Syphon outputs need a new frame now? Unchanged pictures are repeated only once per second.
+function outputsDue(t) {
   const o = state.out, ws = bridge.ws;
-  if (!ws || ws.readyState !== 1) return;
-  for (const key of ['master', 'view']) {
-    const oo = o[key];
-    if (!oo.on || !bridge.out[key]) continue;
-    if (t - lastOut[key] < 1000 / o.fps - 2) continue;
-    const w = oo.size, h = key === 'master' ? oo.size : Math.round(oo.size * 9 / 16);
-    if (ws.bufferedAmount > w * h * 4 * 1.5) continue;   // back-pressure: skip when the socket is backed up
-    lastOut[key] = t;
+  if (!ws || ws.readyState !== 1) return [];
+  return ['master', 'view'].filter(key => {
+    const oo = o[key], f = outFbos[key];
+    if (!oo.on || !bridge.out[key] || f.sync) return false;
+    if (t - lastOut[key] < 1000 / o.fps - 2) return false;
+    if (f.sig === frameSig && t - f.sentT < 1000) return false;
+    const h = key === 'master' ? oo.size : Math.round(oo.size * 9 / 16);
+    return ws.bufferedAmount <= oo.size * h * 4 * 1.5;   // back-pressure: skip when the socket is backed up
+  });
+}
+// Renders the outputs; collectOutput() reads and sends them in a later frame, once the GPU has finished.
+// (Reading right away would block the whole page until then.)
+function renderOutput(t, keys) {
+  const o = state.out;
+  for (const key of keys) {
+    const oo = o[key], w = oo.size, h = key === 'master' ? oo.size : Math.round(oo.size * 9 / 16);
     const f = outFbos[key];
+    lastOut[key] = t;
     ensureFbo(f, OUT_ID[key], w, h);
+    f.sig = frameSig; f.sentT = t;
     gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo);
     const flip = o.flip ? -1 : 1;
     if (key === 'master') {
       pass(w, h, { cam: { kind: 'master' }, view: 2, base: 0, grid: oo.grid ? state.dome.grid : 0, ms: 1, bg: 0, ring: 0, flip, bgr: 1 });
     } else {
-      const v = state.view === 'master' ? 'inside' : state.view, c = cam(v), d = state.dome;
-      pass(w, h, { cam: c, view: viewIdx(v), base: d.ambient, grid: d.gridOn ? d.grid : 0, ms: 0.92, bg: 0, ring: 0, flip, bgr: 1 });
+      const v = state.view === 'master' ? 'inside' : state.view, d = state.dome;
+      pass(w, h, { cam: cam(v), view: viewIdx(v), base: d.ambient, grid: d.gridOn ? d.grid : 0, ms: 0.92, bg: 0, ring: 0, flip, bgr: 1 });
     }
-    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, f.buf, 12);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    f.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+  }
+}
+function collectOutput() {
+  const ws = bridge.ws;
+  for (const key of ['master', 'view']) {
+    const f = outFbos[key];
+    if (!f.sync) continue;
+    const st = gl.clientWaitSync(f.sync, 0, 0);
+    if (st === gl.TIMEOUT_EXPIRED) continue;
+    gl.deleteSync(f.sync); f.sync = null;
+    if (st === gl.WAIT_FAILED || !ws || ws.readyState !== 1 || !state.out[key].on) continue;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo);
+    gl.readPixels(0, 0, f.w, f.h, gl.RGBA, gl.UNSIGNED_BYTE, f.buf, 12);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     ws.send(f.buf);
     perf.out++;
@@ -1864,9 +2092,8 @@ function sendOutput(t) {
 }
 const edgeCv = document.createElement('canvas'); edgeCv.width = 48; edgeCv.height = 27;
 const edgeCtx = edgeCv.getContext('2d', { willReadFrequently: true });
-let frameNo = 0;
 // Render loop: runs via the main window AND the domemaster window (so an occluded main window doesn't throttle it)
-let lastTick = -1, rafPending = false;
+let lastTick = -1, lastRaf = 0, rafPending = false;
 function tick() {
   const t = performance.now();
   if (Math.abs(t - lastTick) < 4) return;
@@ -1876,11 +2103,41 @@ function tick() {
 function scheduleFrame() {
   if (rafPending) return;
   rafPending = true;
-  requestAnimationFrame(() => { rafPending = false; tick(); scheduleFrame(); });
+  requestAnimationFrame(() => { rafPending = false; lastRaf = performance.now(); tick(); scheduleFrame(); });
+}
+// The browser stops animation frames and slows down timers when the main window is hidden or completely covered
+// (e.g. by Millumin). A worker timer is not affected and keeps the Syphon outputs running; it only steps in when
+// animation frames are missing, because a covered window may still report itself as visible.
+const bgTimer = (() => {
+  let w = null, cur = 0;
+  return ms => {
+    if (ms === cur) return;
+    cur = ms;
+    if (!w) {
+      const url = URL.createObjectURL(new Blob(['let h;onmessage=e=>{clearInterval(h);if(e.data)h=setInterval(()=>postMessage(0),e.data)}'], { type: 'text/javascript' }));
+      try { w = new Worker(url); } catch (e) { cur = 0; return; }
+      w.onmessage = () => { if (performance.now() - lastRaf > 100) tick(); };
+    }
+    w.postMessage(ms);
+  };
+})();
+const outputActive = () => ['master', 'view'].some(k => state.out[k].on && bridge.out[k]);
+const windowOpen = () => { try { return !!domeWin.w && !domeWin.w.closed; } catch (e) { return false; } };
+let wakeLock = null, wakeBusy = false;
+// Called regularly: background timer for the outputs, and no display sleep while something is being shown
+async function housekeeping() {
+  bgTimer(outputActive() ? Math.max(8, 500 / state.out.fps) : 0);
+  const want = outputActive() || windowOpen() || state.show.on;
+  if (!want) { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } return; }
+  const nav = windowOpen() ? domeWin.w.navigator : navigator;
+  if ((wakeLock && !wakeLock.released) || wakeBusy || !nav.wakeLock) return;
+  wakeBusy = true;
+  try { wakeLock = await nav.wakeLock.request('screen'); } catch (e) { /* not visible or battery saver: retried on the next call */ }
+  wakeBusy = false;
 }
 // ───── Separate domemaster window (e.g. for the external monitor) ─────
 // Own WebGL context in the window: no GPU read-back, no CPU copying.
-const domeWin = { w: null, cv: null, c: null, last: 0, statusEl: null, loop: false, frames: 0 };
+const domeWin = { w: null, cv: null, c: null, last: 0, statusEl: null, loop: false, frames: 0, errors: 0, sig: null, drawnT: 0 };
 // Own rAF chain in the window: independent of show mode and of the main-window loop.
 // If the main loop stalls (main window occluded), the window drives it as well.
 function domeWindowGone() { domeWin.w = null; domeWin.c = null; domeWin.loop = false; if (domeWin.statusEl) domeWin.statusEl.textContent = T('Window closed'); }
@@ -1888,8 +2145,9 @@ function popupLoop() {
   const w = domeWin.w;
   if (!w || w.closed) { domeWindowGone(); return; }
   const t = performance.now();
-  if (t - lastTick > 100) tick();
-  try { drawDomeWindow(t); } catch (e) { console.error(e); closeDomeWindow(); return; }
+  if (t - lastRaf > 100) tick();   // main window hidden: drive it from here at full rate
+  // A single failed frame must not close the window during a show
+  try { drawDomeWindow(t); domeWin.errors = 0; } catch (e) { if (!domeWin.errors++) console.error(e); if (domeWin.errors > 300) { closeDomeWindow(); return; } }
   try { w.requestAnimationFrame(popupLoop); } catch (e) { domeWindowGone(); }
 }
 function attachDomeWindow(w) {
@@ -1905,12 +2163,29 @@ function attachDomeWindow(w) {
   const c = makeGLContext(cv);
   if (!c) { w.close(); if (domeWin.statusEl) domeWin.statusEl.textContent = T('WebGL2 not available in the window'); return; }
   const toggleFs = () => { if (d.fullscreenElement) d.exitFullscreen(); else d.documentElement.requestFullscreen().catch(() => {}); };
-  d.addEventListener('dblclick', toggleFs);
-  w.addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') toggleFs(); });
-  domeWin.w = w; domeWin.cv = cv; domeWin.c = c; domeWin.last = 0;
+  // on… properties: re-attaching to a window that is still open (after a reload) must not add the handlers twice
+  d.ondblclick = toggleFs;
+  w.onkeydown = e => { if (e.key === 'f' || e.key === 'F') toggleFs(); };
+  guardContext(cv, () => domeWin.cv === cv ? domeWin.c : null, nc => { if (domeWin.cv === cv) { domeWin.c = nc; domeWin.sig = null; } });
+  domeWin.w = w; domeWin.cv = cv; domeWin.c = c; domeWin.last = 0; domeWin.sig = null; domeWin.errors = 0;
   domeWin.ov = ov2; domeWin.octx = ov2.getContext('2d'); domeWin.ovDirty = false;
   if (!domeWin.loop) { domeWin.loop = true; w.requestAnimationFrame(popupLoop); }
   if (domeWin.statusEl) domeWin.statusEl.textContent = T('Window open – drag it to the external monitor, double-click or F = fullscreen');
+}
+// Still image of the domemaster in the resolution chosen for the window (grid as in the window)
+function saveMasterPNG() {
+  const n = Math.min(state.win.max, gl.getParameter(gl.MAX_TEXTURE_SIZE)), f = newOut();
+  updateFrame(performance.now()); uploadTextures(mainCtx); setLayerUniforms();
+  ensureFbo(f, 0, n, n);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo);
+  pass(n, n, { cam: { kind: 'master' }, view: 2, base: 0, grid: state.win.grid ? state.dome.grid : 0, ms: 1, bg: 0, ring: 0, flip: -1, bgr: 0 });
+  const px = new Uint8ClampedArray(n * n * 4);
+  gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fbo);
+  const cv = document.createElement('canvas'); cv.width = cv.height = n;
+  cv.getContext('2d').putImageData(new ImageData(px, n, n), 0, 0);
+  cv.toBlob(b => { if (b) download(b, `domemaster-${n}.png`); }, 'image/png');
 }
 function openDomeWindow() {
   if (domeWin.w && !domeWin.w.closed) { domeWin.w.focus(); return; }
@@ -1926,14 +2201,18 @@ function drawDomeWindow(t) {
   const w = domeWin.w;
   if (!w) return;
   if (w.closed) { domeWindowGone(); return; }
-  if (t - domeWin.last < 1000 / state.win.fps - 2) return;
-  domeWin.last = t; domeWin.frames++;
+  if (domeWin.c.lost || t - domeWin.last < 1000 / state.win.fps - 2) return;
+  domeWin.last = t;
+  updateFrame(t);
   const px = Math.min(w.innerWidth, w.innerHeight) * (w.devicePixelRatio || 1);
   const n = Math.max(256, Math.min(state.win.max, Math.round(px)));
+  const sig = n + '|' + frameSig;
+  if (sig === domeWin.sig && t - domeWin.drawnT < 1000) return;   // nothing changed
+  domeWin.sig = sig; domeWin.drawnT = t; domeWin.frames++;
   if (domeWin.cv.width !== n) { domeWin.cv.width = domeWin.cv.height = n; }
   useCtx(domeWin.c);
   try {
-    uploadTextures(domeWin.c, t, false);
+    uploadTextures(domeWin.c);
     setLayerUniforms();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     pass(n, n, { cam: { kind: 'master' }, view: 2, base: 0, grid: state.win.grid ? state.dome.grid : 0, ms: 1, bg: 0, ring: 0, flip: 1, bgr: 0 });
@@ -1952,20 +2231,30 @@ function drawDomeWindow(t) {
     domeWin.octx.clearRect(0, 0, domeWin.ov.width, domeWin.ov.height); domeWin.ovDirty = false;
   }
 }
-let lastDisp = 0, drawOverlayWhenDue = null;
-// Median of the border pixels of the (cropped) image = “background colour”
-function updateFill(s, src, L) {
+let lastDisp = 0, viewSig = null, viewT = 0;
+// Median of the border pixels of the (cropped) image = “background colour”. Measured when the picture or the crop
+// changes, at most 10× per second; moving pictures fade to the new colour to avoid flicker.
+function updateFill(s, src, L, t) {
+  const key = s.ver + '|' + L.crop.join() + '|' + L.extInset;
+  if (key !== s.fillKey && (!s.fillKey || t - s.fillT > 100)) {
+    const first = !s.fillKey || src !== s.video;
+    if (measureFill(s, src, L)) { s.fillKey = key; s.fillT = t; if (first) s.fill = [...s.fillGoal]; }
+  }
+  for (let k = 0; k < 3; k++) { const d = s.fillGoal[k] - s.fill[k]; s.fill[k] = Math.abs(d) < 0.002 ? s.fillGoal[k] : s.fill[k] + d * 0.12; }
+}
+function measureFill(s, src, L) {
   try {
-    const w = src.videoWidth || src.width, h = src.videoHeight || src.height;
-    if (!w || !h) return;
+    const w = src.videoWidth || src.naturalWidth || src.width, h = src.videoHeight || src.naturalHeight || src.height;
+    if (!w || !h) return false;
     const cw = L.crop[2] - L.crop[0], ch0 = L.crop[3] - L.crop[1], k = L.extInset;
     edgeCtx.drawImage(src, (L.crop[0] + cw * k) * w, (L.crop[1] + ch0 * k) * h, cw * (1 - 2 * k) * w, ch0 * (1 - 2 * k) * h, 0, 0, 48, 27);
     const d = edgeCtx.getImageData(0, 0, 48, 27).data, ch = [[], [], []];
     const take = (x, y) => { const o = (y * 48 + x) * 4; ch[0].push(d[o]); ch[1].push(d[o + 1]); ch[2].push(d[o + 2]); };
     for (let x = 0; x < 48; x++) { take(x, 0); take(x, 26); }
     for (let y = 1; y < 26; y++) { take(0, y); take(47, y); }
-    for (let k = 0; k < 3; k++) { ch[k].sort((a, b) => a - b); const m = ch[k][ch[k].length >> 1] / 255; s.fill[k] += (m - s.fill[k]) * 0.5; }
-  } catch (e) { /* tainted / not ready */ }
+    for (let k = 0; k < 3; k++) { ch[k].sort((a, b) => a - b); s.fillGoal[k] = ch[k][ch[k].length >> 1] / 255; }
+    return true;
+  } catch (e) { return false; }   // not ready yet
 }
 const perf = { frames: 0, out: 0, t0: 0, ms: 0, lastT: 0, el: null, outMs: 0, outN: 0 };
 function updateFps(t) {
@@ -1984,39 +2273,33 @@ function updateFps(t) {
   if ((o.master.on && bridge.out.master) || (o.view.on && bridge.out.view)) txt += '\n' + Tf('Syphon output <b>{0}</b> fps · {1} ms/frame', outFps.toFixed(0), outCost.toFixed(1));
   perf.el.innerHTML = txt;
 }
-// Textures: layer at position k (z-order) → texture unit k. isMain=false: second context (domemaster window)
-function uploadTextures(c, t, isMain) {
-  for (let k = 0; k < MAXL; k++) {
-    const id = state.order[k];
-    gl.activeTexture(gl.TEXTURE0 + k);
-    if (id == null) { gl.bindTexture(gl.TEXTURE_2D, dummyTex); continue; }
+// Brings the sources up to date: s.src = what to show, s.ver = its version. Shared by all windows.
+function pumpSources(t) {
+  for (const id of state.order) {
     const s = slots[id], L = state.layers[id];
-    gl.bindTexture(gl.TEXTURE_2D, s.tex);
     if (!L.on) continue;
-    let src = null;
-    if (s.type === 'test') { if (isMain) drawTest(s, t / 1000); src = s.canvas; }
-    else if (s.type === 'syphon') {
-      if (isMain) {
-        if (s.pending) { if (s.bitmap) s.bitmap.close(); s.bitmap = s.pending; s.pending = null; s.dirty = true; }
-        if (s.bitmap && s.dirty) { src = s.bitmap; s.dirty = false; }
-        else if (!s.bitmap) {   // no frame (yet): explanatory placeholder, redrawn only when its state changes
-          const key = syphonPlaceholderKey();
-          if (s.phKey !== key) { drawSyphonPlaceholder(s, key); s.phKey = key; src = s.canvas; }
-        }
-      } else if (s.bitmap) { if (c.lastBitmap[id] !== s.bitmap) { src = s.bitmap; c.lastBitmap[id] = s.bitmap; } }
-      else if (s.phKey && c.lastBitmap[id] !== s.phKey) { src = s.canvas; c.lastBitmap[id] = s.phKey; }
+    if (s.type === 'test') {        // the sweeping bar is animated at 30 fps
+      if (s.testKey !== L.testKind || t - s.testT >= 31) { drawTest(s, t / 1000); s.testKey = L.testKind; s.testT = t; s.src = s.canvas; s.ver++; }
+    } else if (s.type === 'syphon') {
+      if (s.pending) {
+        if (s.bitmap) s.bitmap.close();
+        s.src = s.bitmap = s.pending; s.pending = null; s.ver++;
+      } else if (!s.bitmap) {       // no frame (yet): explanatory placeholder, redrawn only when its state changes
+        const key = syphonPlaceholderKey();
+        if (s.phKey !== key) { drawSyphonPlaceholder(s, key); s.phKey = key; s.src = s.canvas; s.ver++; }
+      }
+    } else if (s.type !== 'image' && t - s.vfT > 250 && t - s.pollT >= 15 && s.video.readyState >= 2 && s.video.videoWidth && s.video.currentTime !== s.vfTime) {
+      s.src = s.video; s.ver++; s.vfTime = s.video.currentTime; s.pollT = t;   // no frame callbacks (older browser, covered window): follow the clock
     }
-    else if (s.type === 'image') {
-      if (isMain) { if (s.img && s.dirty) { src = s.img; s.dirty = false; } }
-      else if (s.img && c.lastBitmap[id] !== s.img) { src = s.img; c.lastBitmap[id] = s.img; }
-    }
-    else if (s.video.readyState >= 2 && s.video.videoWidth) src = s.video;
-    if (src) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
-    if (isMain && L.extend === 2 && src && (frameNo + id) % 6 === 0) updateFill(s, src, L);
+    if (L.extend === 2 && s.src) updateFill(s, s.src, L, t);
   }
 }
-function render(t) {
-  // Layer geometry + aspect
+// Everything the pictures depend on, computed once per frame for all windows and outputs:
+// layer geometry, sources and a signature that tells whether anything has changed at all.
+let frameSig = '', frameT = -1;
+function updateFrame(t) {
+  if (Math.abs(t - frameT) < 4) return;
+  frameT = t;
   for (let i = 0; i < MAXL; i++) {
     const L = state.layers[i];
     if (!L.used) { geoms[i] = null; continue; }
@@ -2024,27 +2307,50 @@ function render(t) {
     geoms[i] = geom(L);
   }
   if (uiDirty) { uiDirty = false; syncUI(); }
-
-  uploadTextures(mainCtx, t, true);
-  frameNo++;
-
-  setLayerUniforms();
-  // Show mode: draw the local view only at show.fps; the Syphon outputs keep running at their own rate
-  const sh = state.show;
-  const due = !sh.on || t - lastDisp >= 1000 / sh.fps - 2;
-  if (due) {
-    lastDisp = t;
-    updateFps(t);
-    const c = cam(), d = state.dome, master = state.view === 'master';
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    pass(glc.width, glc.height, { cam: c, view: viewIdx(state.view), base: master ? 0 : d.ambient, grid: d.gridOn ? d.grid : 0, ms: 0.92, bg: master ? 0.03 : 0, ring: 1, flip: 1, bgr: 0 });
-    drawOverlayWhenDue = c;
+  pumpSources(t);
+  frameSig = JSON.stringify(state) + slots.map(s => s.ver + ':' + s.fill.join()).join('|');
+}
+// Textures: layer at position k (z-order) → texture unit k; only changed pictures are uploaded
+function uploadTextures(c) {
+  for (let k = 0; k < MAXL; k++) {
+    const id = state.order[k];
+    gl.activeTexture(gl.TEXTURE0 + k);
+    if (id == null) { gl.bindTexture(gl.TEXTURE_2D, dummyTex); continue; }
+    const s = slots[id];
+    gl.bindTexture(gl.TEXTURE_2D, s.tex);
+    if (!state.layers[id].on || !s.src || c.ver[id] === s.ver) continue;
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, s.src);
+    c.ver[id] = s.ver;
   }
-  const tOut = performance.now(), nOut = perf.out;
-  try { sendOutput(t); } catch (e) { console.error(e); state.out.master.on = state.out.view.on = false; syncUI(); }
-  if (perf.out !== nOut) { perf.outMs += performance.now() - tOut; perf.outN += perf.out - nOut; }
-  if (due) drawOverlay(drawOverlayWhenDue);
+}
+let outErrors = 0;
+function render(t) {
   scheduleFrame();
+  if (mainCtx.lost) return;
+  updateFrame(t);
+  // Show mode: draw the local view only at show.fps; the Syphon outputs keep running at their own rate
+  const sh = state.show, due = !sh.on || t - lastDisp >= 1000 / sh.fps - 2;
+  if (due) { lastDisp = t; updateFps(t); }
+  const sig = W + 'x' + H + '|' + frameSig;
+  const needView = due && !document.hidden && (sig !== viewSig || t - viewT >= 1000);   // redraw only when something changed
+  const tOut = performance.now(), nOut = perf.out;
+  try {
+    collectOutput();
+    const keys = outputsDue(t);
+    if (needView || keys.length) { uploadTextures(mainCtx); setLayerUniforms(); }
+    if (keys.length) renderOutput(t, keys);
+    outErrors = 0;
+  } catch (e) {   // tolerate single failures; give up only when the output fails permanently
+    if (!outErrors++) console.error(e);
+    if (outErrors > 60) { state.out.master.on = state.out.view.on = false; outErrors = 0; syncUI(); }
+  }
+  if (perf.out !== nOut) { perf.outMs += performance.now() - tOut; perf.outN += perf.out - nOut; }
+  if (!needView) return;
+  viewSig = sig; viewT = t;
+  const c = cam(), d = state.dome, master = state.view === 'master';
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  pass(glc.width, glc.height, { cam: c, view: viewIdx(state.view), base: master ? 0 : d.ambient, grid: d.gridOn ? d.grid : 0, ms: 0.92, bg: master ? 0.03 : 0, ring: 1, flip: 1, bgr: 0 });
+  drawOverlay(c);
 }
 
 // Layer frames, centre point, names and corner handles (proj: direction → screen point or null; scl: size factor)
@@ -2278,7 +2584,7 @@ function syncGridUI() {
 }
 gridBtn.addEventListener('click', () => { state.dome.gridOn = !state.dome.gridOn; syncGridUI(); save(); });
 gridAmt.addEventListener('input', () => { state.dome.grid = parseFloat(gridAmt.value); if (!state.dome.gridOn) state.dome.gridOn = true; syncGridUI(); save(); });
-syncs.push(syncGridUI);
+onSync(syncGridUI);
 const showBtn = document.getElementById('showToggle');
 function setShowMode(v) { state.show.on = !!v; showBtn.classList.toggle('on', state.show.on); resize(); syncUI(); save(); }
 showBtn.addEventListener('click', () => setShowMode(!state.show.on));
@@ -2294,8 +2600,9 @@ function updateHint() {
 }
 addEventListener('keydown', e => {
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && document.activeElement.type !== 'range') return;
-  if (e.metaKey || e.ctrlKey) return;
   const k = e.key.toLowerCase();
+  if ((e.metaKey || e.ctrlKey) && (k === 'z' || k === 'y')) { e.preventDefault(); if (k === 'y' || e.shiftKey) redo(); else undo(); return; }
+  if (e.metaKey || e.ctrlKey) return;
   if (k === '1') setView('inside'); else if (k === '2') setView('outside'); else if (k === '3') setView('master');
   else if (k === 'h') { const both = uiPrefs.left || uiPrefs.right; uiPrefs.left = uiPrefs.right = !both; applyPanels(); }
   else if (k === '[') { uiPrefs.left = !uiPrefs.left; applyPanels(); }
@@ -2310,6 +2617,31 @@ addEventListener('keydown', e => {
   else if (k === '-') { zoomFov(1.075); syncUI(); save(); }
 });
 
+// Files dropped anywhere: on a layer row = replace its source, elsewhere = new layer, .json = preset.
+// (Without this the browser would leave the page and open the file.)
+const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); document.body.classList.add('filedrop'); } });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('filedrop'); });
+addEventListener('drop', async e => {
+  document.body.classList.remove('filedrop');
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  const files = [...e.dataTransfer.files], row = e.target.closest && e.target.closest('.lrow');
+  const json = files.find(f => /\.json$/i.test(f.name));
+  if (json) { importPreset(await json.text()); return; }
+  files.forEach((f, n) => {
+    let id = n === 0 && row ? Number(row.dataset.id) : addLayer();
+    if (id < 0) id = state.sel;                    // all layers in use: replace the selected one
+    const L = state.layers[id];
+    if (!L.used || L.locked) return;
+    if (!row) L.name = f.name.replace(/\.[^.]+$/, '').slice(0, 40);
+    connectFile(id, f); selectLayer(id);
+  });
+});
+let leaving = false;
+addEventListener('beforeunload', e => { if (!leaving && (outputActive() || windowOpen())) e.preventDefault(); });   // no accidental reload during a show
+addEventListener('pagehide', flushSave);
+
 /* ───────────── Start-up ───────────── */
 function resize() {
   const st = document.getElementById('stage');
@@ -2320,6 +2652,7 @@ function resize() {
   ov.height = Math.max(1, Math.round(H * DPR));
   glc.width = Math.max(1, Math.round(W * DPR * sc));
   glc.height = Math.max(1, Math.round(H * DPR * sc));
+  viewSig = null;   // resizing clears the canvas
 }
 if (!gl) { document.getElementById('nogl').hidden = false; }
 else {
@@ -2328,6 +2661,7 @@ else {
     mainCtx = makeGLContext(glc);
     if (!mainCtx) throw new Error('WebGL2 not available');
     useCtx(mainCtx);
+    guardContext(glc, () => mainCtx, c => { mainCtx = c; outFbos.master = newOut(); outFbos.view = newOut(); useCtx(c); viewSig = null; });
     buildPanel();
     if (DEMO) document.body.classList.add('demo');
     if (DEMO === 'popup') { uiPrefs.left = uiPrefs.right = false; document.body.classList.add('demo-popup'); }
@@ -2335,16 +2669,16 @@ else {
     new ResizeObserver(resize).observe(document.getElementById('stage')); resize();
     selectLayer(state.sel); setView(state.view); setShowUI(state.showUI); showBtn.classList.toggle('on', state.show.on); resize(); syncUI();
     refreshDevices();
-    if (navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
-    state.layers.forEach((L, i) => {
-      if (!L.used) return;
-      if (L.srcType === 'camera') connectCamera(i);
-      else if (L.srcType === 'syphon') { slots[i].type = 'syphon'; slots[i].status = T(IS_LOCAL ? 'Bridge not connected' : 'Syphon is only available offline – run the sim locally (start.command, macOS).'); }
-    });
+    if (navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', onDeviceChange);
+    state.layers.forEach((L, i) => { if (L.used) restoreSource(i); });
+    fileStore.prune(new Set(state.layers.filter(L => L.used && L.srcType === 'file').map(L => L.fileId)));
+    commitHistory();
     renderServers(); bridgeStatus(); if (IS_LOCAL) bridgeConnect();   // hosted pages never touch localhost
     scheduleFrame();
     // Watchdog: if the rAF chain breaks (e.g. window was occluded at start), kick it off again right away
     setInterval(() => { if (performance.now() - lastTick > 700) { rafPending = false; scheduleFrame(); } }, 400);
+    setInterval(housekeeping, 1000);
+    document.addEventListener('visibilitychange', () => { viewSig = null; housekeeping(); });
   } catch (e) {
     document.getElementById('nogl').hidden = false;
     document.getElementById('nogl').textContent = Tf('Error: {0}', e.message);
@@ -2352,7 +2686,7 @@ else {
   }
 }
 // for debugging in the console
-window.__dome = { drawDomeWindow, perf, tick, scheduleFrame, bridge, slots, state, domeWin, attachDomeWindow, openDomeWindow, setShowMode, geom, cam, screenToDir, dirToScreen, layerUV, squareToQuad, invertH, dirToPlane, planeToDir };
+window.__dome = { undo, redo, hist, applyState, importPreset, saveMasterPNG, outFbos, housekeeping, getCtx: () => mainCtx, drawDomeWindow, perf, tick, scheduleFrame, bridge, slots, state, domeWin, attachDomeWindow, openDomeWindow, setShowMode, geom, cam, screenToDir, dirToScreen, layerUV, squareToQuad, invertH, dirToPlane, planeToDir };
 })();
 </script>
 </body>

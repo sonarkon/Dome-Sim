@@ -51,7 +51,7 @@ No frameworks, no npm, no build step – the whole project is plain files you ca
 
 | Part | Language | What it uses |
 |---|---|---|
-| **Simulator** – `index.html` (single file: HTML + CSS + JavaScript) | JavaScript (ES2020), GLSL ES 3.00 | Browser APIs only: **WebGL2** (dome raycasting, layers, blending and warping run in a fragment shader), Canvas 2D (overlays, test patterns), `getUserMedia` / `getDisplayMedia` (camera, window / screen), `WebSocket` (bridge), `localStorage` (state). No third-party libraries. |
+| **Simulator** – `index.html` (single file: HTML + CSS + JavaScript) | JavaScript (ES2020), GLSL ES 3.00 | Browser APIs only: **WebGL2** (dome raycasting, layers, blending and warping run in a fragment shader), Canvas 2D (overlays, test patterns), `getUserMedia` / `getDisplayMedia` (camera, window / screen), `WebSocket` (bridge), `localStorage` / IndexedDB (state, media files). No third-party libraries. |
 | **Syphon bridge** – `bridge/syphon-bridge.m` | Objective-C (macOS) | Apple system frameworks (Foundation, Metal, CoreImage, ImageIO, CommonCrypto) plus **Syphon.framework**, loaded at runtime. Its small HTTP/WebSocket server is hand-written on BSD sockets – no extra dependencies. Compiled with `clang` from the Xcode Command Line Tools (`bridge/build.sh`). |
 | **Launchers** – `start.command`, `start.sh`, `start.bat` | Bash / batch | `python3 -m http.server` serves the folder when the bridge is not used – Python 3 is the only runtime dependency, and only for this static server. |
 
@@ -98,6 +98,15 @@ Nothing from Syphon is redistributed here. The bridge listens on `127.0.0.1` onl
 | Columns | `[` `]` `H` |
 | Show mode | `S` |
 | Domemaster window | `D` (double-click or `F` in it for fullscreen) |
+| Undo / redo (layers) | `Cmd/Ctrl+Z` / `Shift+Cmd/Ctrl+Z` |
+| Add video, image or preset | drop the file on the page (new layer) or on a layer row (replace its source) |
+
+## Good to know
+
+- **Media files are remembered.** Videos and images up to 500 MB are kept in the browser's own storage on this computer, so layers survive a reload. Larger files and presets opened on another computer ask for the file again. Nothing is uploaded.
+- **Video codecs** depend on the browser: H.264 MP4 and VP9/AV1 WebM are safe choices, ProRes and HAP do not play.
+- **Still image:** *Save domemaster as PNG* writes the current domemaster in the resolution chosen under *Max. resolution*.
+- **During a show** the Syphon outputs keep running when the browser window is covered or in the background, the display is kept awake, and the browser asks before the page is closed.
 
 ## Credits & licenses
 
@@ -123,4 +132,5 @@ HOPE Dome Sim is free and open source. If it helps your work, you can support it
 - Die **Syphon-Brücke** (`bridge/`) gibt es nur für **macOS**. Ohne Brücke funktionieren Kamera/Virtual Cam, Fenster-Aufnahme, Videodatei und das Domemaster-Fenster überall.
 - Start mit Syphon: `./bridge/start.command`, ohne Syphon: `python3 -m http.server 8765`.
 - **Technik:** der Simulator ist reines HTML/CSS/JavaScript mit WebGL2 (keine Bibliotheken, kein Build); die Brücke ist Objective-C mit Syphon.framework; Python 3 wird nur als einfacher lokaler Webserver verwendet.
+- Videos und Bilder lassen sich auf die Seite ziehen und bleiben nach dem Neuladen erhalten (bis 500 MB, nur lokal im Browser). Rückgängig mit `Cmd/Strg+Z`, Standbild über *Domemaster als PNG speichern*.
 - Die Oberfläche ist zweisprachig (Standard Englisch, DE/EN-Umschalter oben links).
