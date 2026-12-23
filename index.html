@@ -821,8 +821,10 @@ vec4 layerCol(int i, sampler2D tex, vec3 d){
   t=clamp(t,vec2(ins),vec2(1.-ins));
   vec4 cr=uCrop[i];
   vec2 st=vec2(mix(cr.x,cr.z,t.x), mix(1.-cr.w,1.-cr.y,t.y));
-  vec3 c=texture(tex,st).rgb;
-  if(uExt[i]==1){ a=1.; }                          // stretch edge pixels: fills the whole dome
+  vec4 px=texture(tex,st);                         // premultiplied alpha: no dark fringes around transparent areas
+  vec3 c=px.a>0. ? px.rgb/px.a : vec3(0.);
+  a*=px.a;
+  if(uExt[i]==1){ a=px.a; }                        // stretch edge pixels: fills the whole dome
   else if(uExt[i]==2){ c=mix(uFill[i],c,a); a=1.; } // fill with edge colour (feather = soft transition)
   return vec4(c, a*uOpacity[i]);
 }
@@ -958,6 +960,7 @@ function makeGLContext(canvas) {
   g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
   g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, 1, 1, 0, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
   g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, true);
+  g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);   // see layerCol(); no effect on opaque pictures
   return { gl: g, U: u, prog: p, tex, dummy, lost: false, ver: new Array(MAXL).fill(-1) };   // ver: uploaded content version per layer
 }
 // GPU reset, driver update, display change …: rebuild the context instead of staying black
@@ -2576,7 +2579,7 @@ function drawDomeWindow(t) {
 }
 let lastDisp = 0, viewSig = null, viewT = 0;
 // Median of the border pixels of the (cropped) image = “background colour”. Measured when the picture or the crop
-// changes, at most 10× per second; moving pictures fade to the new colour to avoid flicker.
+// changes, at most 10× per second; moving pictures fade to the new colour to avoid flicker. Transparent pixels do not count.
 function updateFill(s, src, L, t) {
   const key = s.ver + '|' + L.crop.join() + '|' + L.extInset;
   if (key !== s.fillKey && (!s.fillKey || t - s.fillT > 100)) {
@@ -2590,12 +2593,13 @@ function measureFill(s, src, L) {
     const w = src.videoWidth || src.naturalWidth || src.width, h = src.videoHeight || src.naturalHeight || src.height;
     if (!w || !h) return false;
     const cw = L.crop[2] - L.crop[0], ch0 = L.crop[3] - L.crop[1], k = L.extInset;
+    edgeCtx.clearRect(0, 0, 48, 27);
     edgeCtx.drawImage(src, (L.crop[0] + cw * k) * w, (L.crop[1] + ch0 * k) * h, cw * (1 - 2 * k) * w, ch0 * (1 - 2 * k) * h, 0, 0, 48, 27);
     const d = edgeCtx.getImageData(0, 0, 48, 27).data, ch = [[], [], []];
-    const take = (x, y) => { const o = (y * 48 + x) * 4; ch[0].push(d[o]); ch[1].push(d[o + 1]); ch[2].push(d[o + 2]); };
+    const take = (x, y) => { const o = (y * 48 + x) * 4; if (d[o + 3] < 128) return; ch[0].push(d[o]); ch[1].push(d[o + 1]); ch[2].push(d[o + 2]); };
     for (let x = 0; x < 48; x++) { take(x, 0); take(x, 26); }
     for (let y = 1; y < 26; y++) { take(0, y); take(47, y); }
-    for (let k = 0; k < 3; k++) { ch[k].sort((a, b) => a - b); s.fillGoal[k] = ch[k][ch[k].length >> 1] / 255; }
+    for (let k = 0; k < 3; k++) { ch[k].sort((a, b) => a - b); s.fillGoal[k] = (ch[k][ch[k].length >> 1] || 0) / 255; }
     return true;
   } catch (e) { return false; }   // not ready yet
 }

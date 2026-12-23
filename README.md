@@ -110,6 +110,7 @@ Nothing from Syphon is redistributed here. The bridge listens on `127.0.0.1` onl
 - **Project files:** *Save* writes a small `.json` with all settings, but without media. In Chrome and Edge, saving again updates the same file; other browsers download a new copy each time. *Export with media* writes a `.domesim` file that also contains the videos and images (up to 4 GB in total). It is an ordinary ZIP archive: rename it to `.zip` to get at the files.
 - **Media files are remembered.** Videos and images up to 500 MB are kept in the browser's own storage on this computer, so layers survive a reload. Larger files, and `.json` projects opened on another computer, ask for the file again. Nothing is uploaded.
 - **Video codecs** depend on the browser: H.264 MP4 and VP9/AV1 WebM are safe choices, ProRes and HAP do not play.
+- **Transparency:** the alpha channel of images (PNG, WebP) and of WebM videos is used, so logos, frames and masks can be placed on top. A mask is a square domemaster image with a transparent hole, as the top layer with the mapping *Full domemaster*. Syphon sources are always opaque.
 - **Still image:** *Save domemaster as PNG* writes the current domemaster in the resolution chosen under *Max. resolution*.
 - **During a show** the Syphon outputs keep running when the browser window is covered or in the background, the display is kept awake, and the browser asks before the page is closed.
 
@@ -139,4 +140,5 @@ HOPE Dome Sim is free and open source. If it helps your work, you can support it
 - **Technik:** der Simulator ist reines HTML/CSS/JavaScript mit WebGL2 (keine Bibliotheken, kein Build); die Brücke ist Objective-C mit Syphon.framework; Python 3 wird nur als einfacher lokaler Webserver verwendet.
 - Videos und Bilder lassen sich auf die Seite ziehen und bleiben nach dem Neuladen erhalten (bis 500 MB, nur lokal im Browser). Rückgängig mit `Cmd/Strg+Z`, Standbild über *Domemaster als PNG speichern*.
 - **Projekte** werden automatisch im Browser gespeichert und stehen unter *Zuletzt verwendet*. `Cmd/Strg+S` speichert eine Projektdatei (ohne Medien), `Cmd/Strg+O` öffnet sie. *Export mit Medien* packt alles samt Videos und Bildern in eine Datei für einen anderen Rechner (bis 4 GB).
+- **Transparenz:** Der Alphakanal von Bildern (PNG, WebP) und WebM-Videos wird berücksichtigt, z. B. für Logos und Masken. Syphon-Quellen sind immer deckend.
 - Die Oberfläche ist zweisprachig (Standard Englisch, DE/EN-Umschalter oben links).
