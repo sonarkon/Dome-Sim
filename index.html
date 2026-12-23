@@ -564,7 +564,9 @@ function redo() { stepHistory(hist.future, hist.past); }
    A layer is a quad on the dome. Its corners lie in a tangent plane around the layer centre (az/el/roll).
    The "mapping" decides in which plane the content is interpolated between the corners:
    0 = tangent plane (gnomonic, behaves like a flat screen), 1 = domemaster plane, 2 = azimuth/elevation,
-   3 = panorama band, 4 = full domemaster. */
+   3 = panorama band, 4 = full domemaster.
+   Azimuth/elevation has a pole: a quad that covers it cannot be drawn. Near the zenith the pole is therefore tilted
+   away from the layer (bentElevation), which bends the picture less and less instead of tearing it apart. */
 function frameOf(az, el, roll) {
   const c = [Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)];
   const r0 = [Math.cos(az), 0, Math.sin(az)];
@@ -582,7 +584,8 @@ function dirToPlane(mode, d, G) {
     const y = clamp(d[1], -1, 1), sn = Math.max(Math.sqrt(1 - y*y), 1e-5), k = Math.acos(y) / (Math.PI / 2) / sn;
     return [d[0] * k, d[2] * k];                  // domemaster: front = bottom, right = +x
   }
-  return [wrapPi(Math.atan2(d[0], -d[2]) - G.azc), Math.asin(clamp(d[1], -1, 1))];
+  const [r, p, f] = G.axes;                       // azimuth/elevation relative to the layer and its (tilted) pole
+  return [Math.atan2(V.dot(d, r), V.dot(d, f)), Math.asin(clamp(V.dot(d, p), -1, 1))];
 }
 function planeToDir(mode, p, G) {
   if (mode === 0) return V.norm(V.add(G.c, V.add(V.mul(G.r, p[0]), V.mul(G.u, p[1]))));
@@ -590,8 +593,22 @@ function planeToDir(mode, p, G) {
     const rho = Math.hypot(p[0], p[1]), th = rho * Math.PI / 2, az = Math.atan2(p[0], p[1]);
     return [Math.sin(th) * Math.sin(az), Math.cos(th), Math.sin(th) * Math.cos(az)];
   }
-  const az = G.azc + p[0], el = p[1];
-  return [Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)];
+  const [r, q, f] = G.axes, ce = Math.cos(p[1]);
+  return V.add(V.add(V.mul(r, ce * Math.sin(p[0])), V.mul(q, Math.sin(p[1]))), V.mul(f, ce * Math.cos(p[0])));
+}
+// Right, pole and forward direction for azimuth/elevation; tilt = 0: true zenith
+function poleAxes(az, tilt) {
+  const h = [Math.sin(az), 0, -Math.cos(az)], c = Math.cos(tilt), s = Math.sin(tilt);
+  return [[Math.cos(az), 0, Math.sin(az)], [-h[0] * s, c, -h[2] * s], [h[0] * c, s, h[2] * c]];
+}
+// Elevation of the layer centre relative to its pole. It equals the real one until a corner gets further than 80° of
+// azimuth away from the centre or close to the zenith, and then falls to 0 (no bending) at 90°.
+// corners: [x, y] in the tangent plane, y pointing to the zenith
+function bentElevation(el, corners) {
+  let lim = Math.PI / 2;
+  for (const [x, y] of corners) lim = Math.min(lim, Math.acos(Math.min(1, (Math.abs(x) * 0.1763 + 0.1) / Math.hypot(1, y))) - Math.atan(y));   // 0.1763 = cot 80°, 0.1 = distance to the pole
+  lim = Math.max(lim, 0);
+  return el <= lim ? el : lim * (Math.PI / 2 - el) / Math.max(Math.PI / 2 - lim, 1e-6);
 }
 // Unit square (0,0)(1,0)(1,1)(0,1) → quad P0..P3 (Heckbert). Returns row-major [a b c d e f g h 1]
 function squareToQuad(P) {
@@ -608,6 +625,7 @@ function squareToQuad(P) {
   const m = [x1 - x0 + g * x1, x3 - x0 + hh * x3, x0, y1 - y0 + g * y1, y3 - y0 + hh * y3, y0, g, hh, 1];
   return m.every(Number.isFinite) ? m : null;
 }
+const isConvex = m => !!m && Math.min(1, 1 + m[6], 1 + m[7], 1 + m[6] + m[7]) > 0.02;   // otherwise the picture folds over
 // Adjugate (plane → UV), sign normalised so that q.z > 0 at the centre
 function invertH(m) {
   const [a, b, c, d, e, f, g, hh] = m;
@@ -625,23 +643,32 @@ function invertH(m) {
 function geom(L) {
   const az = L.az * D2R, f = frameOf(az, L.el * D2R, L.roll * D2R);
   const hw = Math.tan(clamp(L.size, 1, 170) * D2R / 2), hh = hw / L.aspect;
-  const G = { c: f.c, r: f.r, u: f.u, azc: az, hw, hh, sx: [-1, 1, 1, -1], sy: [-1, -1, 1, 1], dirs: [], pano: 0 };
+  const G = { c: f.c, r: f.r, u: f.u, azc: az, hw, hh, sx: [-1, 1, 1, -1], sy: [-1, -1, 1, 1], dirs: [], pano: 0, mode: L.mapping, axes: null, convex: true };
   if (L.mapping >= 3) {   // panorama (3) / full domemaster (4): analytic mapping, no corners
     const w = L.size * D2R;
-    G.pano = L.mapping; G.ok = true; G.Hinv = null; G.M = null;
+    G.pano = L.mapping; G.axes = poleAxes(az, 0); G.ok = true; G.Hinv = null; G.M = null;
     G.pan = L.mapping === 3 ? [az, L.el * D2R, w, w / L.aspect] : [az, 0, 180 / clamp(L.size, 5, 360), 0];
     return G;
   }
   // Keystone: keyV > 0 = narrower at the top, keyH > 0 = lower on the right (added to the free corner offsets)
   const kv = clamp(L.keyV, -0.95, 0.95) / 2, kh = clamp(L.keyH, -0.95, 0.95) / 2;
   G.kx = []; G.ky = [];
+  const corners = [], cr = Math.cos(L.roll * D2R), sr = Math.sin(L.roll * D2R);
   for (let i = 0; i < 4; i++) {
     const q = -G.sx[i] * G.sy[i];
     G.kx.push(q * kv); G.ky.push(q * kh);
     const x = hw * (G.sx[i] + L.ox[i] + G.kx[i]), y = hh * (G.sy[i] + L.oy[i] + G.ky[i]);
     G.dirs.push(V.norm(V.add(f.c, V.add(V.mul(f.r, x), V.mul(f.u, y)))));
+    corners.push([x * cr - y * sr, x * sr + y * cr]);
   }
-  G.M = squareToQuad(G.dirs.map(d => dirToPlane(L.mapping, d, G)));
+  const el = L.el * D2R;
+  G.axes = poleAxes(az, el - bentElevation(el, corners));
+  const quad = mode => squareToQuad(G.dirs.map(d => dirToPlane(mode, d, G)));
+  G.M = quad(G.mode); G.convex = isConvex(G.M);
+  if (!G.convex && G.mode) {   // corners that fold over in this mapping: show it flat, if that works
+    const M = quad(0);
+    if (isConvex(M)) { G.M = M; G.mode = 0; G.convex = true; }
+  }
   G.Hinv = G.M ? invertH(G.M) : null;
   G.ok = !!G.Hinv;
   return G;
@@ -651,17 +678,17 @@ function layerUV(G, L, d) {
   if (G.pano === 3) return [wrapPi(Math.atan2(d[0], -d[2]) - G.pan[0]) / G.pan[2] + 0.5, (Math.asin(clamp(d[1], -1, 1)) - G.pan[1]) / G.pan[3] + 0.5];
   if (G.pano === 4) { const p = rotPlane(dirToPlane(1, d, null), G.pan[0]); return [p[0] * G.pan[2] * 0.5 + 0.5, p[1] * G.pan[2] * 0.5 + 0.5]; }
   if (!G.Hinv) return null;
-  const p = dirToPlane(L.mapping, d, G), m = G.Hinv;
+  const p = dirToPlane(G.mode, d, G), m = G.Hinv;
   const x = m[0]*p[0] + m[1]*p[1] + m[2], y = m[3]*p[0] + m[4]*p[1] + m[5], z = m[6]*p[0] + m[7]*p[1] + m[8];
-  if (L.mapping === 0 && V.dot(d, G.c) < 0.02) return null;
+  if (G.mode === 0 && V.dot(d, G.c) < 0.02) return null;
   if (z <= 0) return null;
   return [x / z, y / z];
 }
 function uvToDir(G, L, u, v) {
-  if (G.pano === 3) return planeToDir(2, [(u - 0.5) * G.pan[2], G.pan[1] + (v - 0.5) * G.pan[3]], { azc: G.pan[0] });
+  if (G.pano === 3) return planeToDir(2, [(u - 0.5) * G.pan[2], G.pan[1] + (v - 0.5) * G.pan[3]], G);
   if (G.pano === 4) { const k = 2 / G.pan[2]; return planeToDir(1, rotPlane([(u - 0.5) * k, (v - 0.5) * k], -G.pan[0]), null); }
   const m = G.M, w = m[6]*u + m[7]*v + 1;
-  return planeToDir(L.mapping, [(m[0]*u + m[1]*v + m[2]) / w, (m[3]*u + m[4]*v + m[5]) / w], G);
+  return planeToDir(G.mode, [(m[0]*u + m[1]*v + m[2]) / w, (m[3]*u + m[4]*v + m[5]) / w], G);
 }
 
 /* ───────────── Camera / projection ───────────── */
@@ -742,7 +769,7 @@ uniform float uTanH, uFishH;
 uniform int uLens;
 uniform float uBase, uGrid, uMS, uOutBg, uRingK, uFlipY, uBGR, uFloorY, uGridA, uGridE;
 uniform sampler2D uTex0, uTex1;
-uniform float uOn[2], uOpacity[2], uFeather[2], uAz[2];
+uniform float uOn[2], uOpacity[2], uFeather[2];
 uniform int uMode[2], uBlend[2];
 uniform vec3 uC[2], uR[2], uU[2];
 uniform mat3 uH[2];
@@ -772,7 +799,7 @@ vec4 layerCol(int i, sampler2D tex, vec3 d){
   } else {
     if(m==0){ float s=dot(d,uC[i]); ok=step(0.02,s); s=max(s,0.02); p=vec2(dot(d,uR[i]),dot(d,uU[i]))/s; }
     else if(m==1){ float y=clamp(d.y,-1.,1.); float sn=max(sqrt(1.-y*y),1e-5); float k=acos(y)/(0.5*PI)/sn; p=vec2(d.x,d.z)*k; }
-    else { p=vec2(wrapPi(atan(d.x,-d.z)-uAz[i]), asin(clamp(d.y,-1.,1.))); }
+    else { p=vec2(atan(dot(d,uR[i]),dot(d,uC[i])), asin(clamp(dot(d,uU[i]),-1.,1.))); }   // uR, uU, uC: right, pole, forward
     vec3 q=uH[i]*vec3(p,1.);
     ok*=step(1e-9,q.z);
     uv=q.xy/max(q.z,1e-9);
@@ -908,7 +935,7 @@ function makeGLContext(canvas) {
   if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p));
   g.useProgram(p);
   const names = ['uRes','uView','uEye','uRight','uUp','uFwd','uSeat','uTanH','uFishH','uLens','uBase','uGrid','uMS','uOutBg','uRingK','uFlipY','uBGR','uFloorY','uGridA','uGridE', ...Array.from({ length: MAXL }, (_, i) => 'uTex' + i),
-    'uOn[0]','uOpacity[0]','uFeather[0]','uAz[0]','uMode[0]','uBlend[0]','uC[0]','uR[0]','uU[0]','uH[0]','uCrop[0]','uPan[0]','uFlip[0]','uExt[0]','uFill[0]','uAsp[0]','uInset[0]','uFeath[0]','uFGam[0]'];
+    'uOn[0]','uOpacity[0]','uFeather[0]','uMode[0]','uBlend[0]','uC[0]','uR[0]','uU[0]','uH[0]','uCrop[0]','uPan[0]','uFlip[0]','uExt[0]','uFill[0]','uAsp[0]','uInset[0]','uFeath[0]','uFGam[0]'];
   const u = {};
   names.forEach(n => u[n.replace('[0]', '')] = g.getUniformLocation(p, n));
   for (let k = 0; k < MAXL; k++) g.uniform1i(u['uTex' + k], k);
@@ -2304,19 +2331,20 @@ function ensureFbo(f, id, w, h) {
   const dv = new DataView(f.buf.buffer); dv.setUint32(0, id, true); dv.setUint32(4, w, true); dv.setUint32(8, h, true);
 }
 function setLayerUniforms() {
-  const on = [], op = [], fe = [], az = [], mo = [], bl = [], cr = [], fl = [], pan = [], ex = [], fill = [], asp = [], ins = [], fv = [], fg = [];
+  const on = [], op = [], fe = [], mo = [], bl = [], cr = [], fl = [], pan = [], ex = [], fill = [], asp = [], ins = [], fv = [], fg = [];
   for (let k = 0; k < MAXL; k++) {
     const id = state.order[k], L = id != null ? state.layers[id] : null, G = id != null ? geoms[id] : null;
     if (!L || !G) {
-      on.push(0); op.push(0); fe.push(0); az.push(0); mo.push(0); bl.push(0);
+      on.push(0); op.push(0); fe.push(0); mo.push(0); bl.push(0);
       cr.push(0, 0, 1, 1); fl.push(0, 0); pan.push(0, 0, 1, 1); ex.push(0); fill.push(0, 0, 0); asp.push(1); ins.push(0); fv.push(0, 0, 0, 0); fg.push(1);
       v3.C.set([0, 0, 1], k * 3); v3.R.set([1, 0, 0], k * 3); v3.Uu.set([0, 1, 0], k * 3);
       mat.set([1, 0, 0, 0, 1, 0, 0, 0, 1], k * 9);
       continue;
     }
     pan.push(...(G.pan || [0, 0, 1, 1]));
-    on.push(L.on && G.ok ? 1 : 0); op.push(L.opacity); fe.push(L.feather); az.push(G.azc); mo.push(L.mapping); bl.push(L.blend);
-    v3.C.set(G.c, k * 3); v3.R.set(G.r, k * 3); v3.Uu.set(G.u, k * 3);
+    on.push(L.on && G.ok ? 1 : 0); op.push(L.opacity); fe.push(L.feather); mo.push(G.mode); bl.push(L.blend);
+    const [vr, vu, vc] = G.mode === 2 ? G.axes : [G.r, G.u, G.c];
+    v3.C.set(vc, k * 3); v3.R.set(vr, k * 3); v3.Uu.set(vu, k * 3);
     const m = G.Hinv || [1, 0, 0, 0, 1, 0, 0, 0, 1];
     for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) mat[k * 9 + q * 3 + r] = m[r * 3 + q];
     cr.push(...L.crop); fl.push(L.flipX ? 1 : 0, L.flipY ? 1 : 0);
@@ -2326,7 +2354,7 @@ function setLayerUniforms() {
     fg.push(Math.pow(2, (L.fCurve - 0.5) * 4));
   }
   gl.uniform1iv(U.uExt, ex); gl.uniform3fv(U.uFill, fill); gl.uniform1fv(U.uAsp, asp); gl.uniform1fv(U.uInset, ins); gl.uniform4fv(U.uFeath, fv); gl.uniform1fv(U.uFGam, fg);
-  gl.uniform1fv(U.uOn, on); gl.uniform1fv(U.uOpacity, op); gl.uniform1fv(U.uFeather, fe); gl.uniform1fv(U.uAz, az);
+  gl.uniform1fv(U.uOn, on); gl.uniform1fv(U.uOpacity, op); gl.uniform1fv(U.uFeather, fe);
   gl.uniform1iv(U.uMode, mo); gl.uniform1iv(U.uBlend, bl);
   gl.uniform3fv(U.uC, v3.C); gl.uniform3fv(U.uR, v3.R); gl.uniform3fv(U.uU, v3.Uu);
   gl.uniformMatrix3fv(U.uH, false, mat);
@@ -2682,7 +2710,8 @@ function drawLayerTools(ctx, proj, scl) {
     for (let k = 0; k < 4; k++) {
       const a = uvs[k], b = uvs[(k + 1) % 4];
       for (let s2 = 0; s2 <= 24; s2++) {
-        const t = s2 / 24, p = proj(uvToDir(G, L, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t));
+        const t = s2 / 24, u = a[0] + (b[0] - a[0]) * t, v = a[1] + (b[1] - a[1]) * t;
+        const p = G.M && G.M[6] * u + G.M[7] * v + 1 < 0.01 ? null : proj(uvToDir(G, L, u, v));   // null: folded over
         if (!p) { pen = false; continue; }
         if (!pen) { ctx.moveTo(p[0], p[1]); pen = true; } else ctx.lineTo(p[0], p[1]);
       }
@@ -2829,8 +2858,10 @@ ov.addEventListener('pointermove', e => {
   const L = state.layers[drag.i];
   if (drag.type === 'corner') {
     const G = geoms[drag.i], s = Math.max(V.dot(dv, G.c), 0.08);
+    const old = [L.ox[drag.k], L.oy[drag.k]];
     L.ox[drag.k] = V.dot(dv, G.r) / s / G.hw - G.sx[drag.k] - G.kx[drag.k];
     L.oy[drag.k] = V.dot(dv, G.u) / s / G.hh - G.sy[drag.k] - G.ky[drag.k];
+    if (!geom(L).convex && G.convex) [L.ox[drag.k], L.oy[drag.k]] = old;   // stop before the quad folds over
   } else if (L.mapping === 4) {   // full domemaster: rotate around the zenith
     const a = Math.atan2(dv[0], -dv[2]) - Math.atan2(drag.g0[0], -drag.g0[2]);
     L.az = wrapPi((drag.az * D2R) + a) * R2D;
