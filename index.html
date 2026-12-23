@@ -54,6 +54,20 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:12px/1.
 #fps b{color:var(--fg);font-weight:600}
 #fps .warn{color:#ffb454}
 #fps .bad{color:#ff6b6b}
+#toast{position:absolute;left:50%;top:58px;transform:translateX(-50%);max-width:80%;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 14px;box-shadow:0 8px 24px rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s;z-index:6}
+#toast.on{opacity:1}
+.plist{max-height:190px;overflow-y:auto}
+.plist .prow{display:flex;align-items:center;gap:4px;border-radius:6px}
+.plist .prow:hover{background:#ffffff0d}
+.plist .open{flex:1;min-width:0;display:flex;gap:8px;align-items:baseline;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:5px 7px;cursor:pointer}
+.plist .open .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plist .open .when{color:var(--dim);font-size:11px;white-space:nowrap}
+.plist .prow.cur .open{cursor:default;font-weight:600}
+.plist .prow.cur .when{color:var(--acc);font-weight:400}
+.plist .del{flex:none;background:none;border:0;color:var(--dim);cursor:pointer;padding:3px 5px;border-radius:5px}
+.plist .del:hover{color:var(--fg);background:#ffffff14}
+.plist .del svg{display:block;width:13px;height:13px}
+.plist .prow.cur .del{visibility:hidden}
 #nogl{position:absolute;inset:0;display:grid;place-items:center;font-size:15px}
 #nogl[hidden]{display:none}
 aside{overflow-y:auto;background:var(--panel);padding:10px 14px 40px}
@@ -204,6 +218,7 @@ details p{padding:0}
     </div>
     <div id="hint"></div>
     <div id="fps"></div>
+    <div id="toast" role="status"></div>
     <button id="toggleL" class="edge" title="Collapse / expand layers ([)" aria-label="Collapse / expand layers">‹</button>
     <button id="toggleR" class="edge" title="Collapse / expand output &amp; view (])" aria-label="Collapse / expand output">›</button>
     <div id="nogl" hidden>WebGL2 is not available in this browser.</div>
@@ -297,7 +312,19 @@ const DE = {
   'Preview rate': 'Anzeige-Rate', 'Preview size': 'Anzeige-Größe',
   'Affects only the preview in the main window. Syphon outputs and the domemaster window keep their size and rate.':
     'Betrifft nur die Vorschau im Hauptfenster. Syphon-Ausgänge und Domemaster-Fenster behalten Größe und Rate.',
-  'Preset': 'Preset', 'Export': 'Exportieren', 'Import': 'Importieren', 'Reset all': 'Alles zurücksetzen',
+  'Project': 'Projekt', 'New': 'Neu', 'Open …': 'Öffnen …', 'Save': 'Speichern', 'Export with media …': 'Export mit Medien …', 'Reset all': 'Alles zurücksetzen',
+  'Recent projects': 'Zuletzt verwendet', 'open': 'geöffnet', 'Untitled': 'Ohne Namen', 'Projects appear here as soon as you change something.': 'Projekte erscheinen hier, sobald du etwas änderst.',
+  'Start a new project (the current one stays in the list)': 'Neues Projekt beginnen (das aktuelle bleibt in der Liste)',
+  'Open a project file (Cmd/Ctrl+O)': 'Projektdatei öffnen (Cmd/Strg+O)', 'Save as a file (Cmd/Ctrl+S) · save as … (Shift+Cmd/Ctrl+S)': 'Als Datei speichern (Cmd/Strg+S) · Speichern unter … (Umschalt+Cmd/Strg+S)',
+  'One file including all videos and images, for moving to another computer': 'Eine Datei samt allen Videos und Bildern, für den Umzug auf einen anderen Rechner',
+  'Kept in this browser · not saved as a file yet': 'Im Browser gesichert · noch nicht als Datei gespeichert',
+  'File: {0}': 'Datei: {0}', 'File: {0} · changed since': 'Datei: {0} · seitdem geändert', 'Saved: {0}': 'Gespeichert: {0}', 'Opened: {0}': 'Geöffnet: {0}',
+  'Could not save: {0}': 'Speichern fehlgeschlagen: {0}', 'the browser was not allowed to write the file': 'der Browser durfte die Datei nicht schreiben',
+  'Delete “{0}” from this browser? This cannot be undone. Saved project files are not touched.': '„{0}“ aus diesem Browser löschen? Das lässt sich nicht rückgängig machen. Gespeicherte Projektdateien bleiben erhalten.',
+  'Delete project': 'Projekt löschen', 'HOPE Dome Sim project': 'HOPE-Dome-Sim-Projekt', 'HOPE Dome Sim project with media': 'HOPE-Dome-Sim-Projekt mit Medien',
+  'These files are no longer available and will be missing: {0}. Export anyway?': 'Diese Dateien sind nicht mehr verfügbar und würden fehlen: {0}. Trotzdem exportieren?',
+  'Packing media … {0} %': 'Medien werden gepackt … {0} %', 'Reading media …': 'Medien werden gelesen …', 'the media files are larger than 4 GB in total': 'die Medien sind zusammen größer als 4 GB',
+  'the file is damaged or incomplete': 'die Datei ist beschädigt oder unvollständig',
   'Drag to change the order': 'Ziehen, um die Reihenfolge zu ändern', 'Visible / hidden': 'Sichtbar / ausgeblendet',
   'Lock / unlock': 'Sperren / entsperren',
   'Extend edges: off (click to switch on)': 'Ränder erweitern: aus (Klick zum Einschalten)', 'Delete layer': 'Layer löschen',
@@ -359,7 +386,7 @@ const DE = {
   'Panorama {0}° × {1}° · {2} px/° (source {3} px)': 'Panorama {0}° × {1}° · {2} px/° (Quelle {3} px)',
   'Angular size {0}° × {1}° ≈ {2} × {3} m on the dome · {4} px/° (source {5} px)': 'Winkelgröße {0}° × {1}° ≈ {2} × {3} m an der Kuppel · {4} px/° (Quelle {5} px)',
   'Eye to dome center: {0}{1} m  (dome rim = height above floor; wall below)': 'Auge zur Kuppelmitte: {0}{1} m  (Kuppelrand = Höhe über Boden; darunter Rundwand)',
-  'Invalid preset: {0}': 'Preset ungültig: {0}',
+  'Cannot open the project: {0}': 'Projekt kann nicht geöffnet werden: {0}',
   'Syphon output <b>{0}</b> fps · {1} ms/frame': 'Syphon-Ausgabe <b>{0}</b> fps · {1} ms/Bild',
   'Eye height {0} m · dome rim {1} m · offset to center {2}{3} m': 'Augenhöhe {0} m · Kuppelrand {1} m · Versatz zur Mitte {2}{3} m',
   'Seat {0} m @ {1}° · FOV {2}°': 'Sitz {0} m @ {1}° · FOV {2}°',
@@ -390,7 +417,7 @@ const DE = {
   'Undo (Cmd/Ctrl+Z)': 'Rückgängig (Cmd/Strg+Z)', 'Redo (Shift+Cmd/Ctrl+Z)': 'Wiederholen (Umschalt+Cmd/Strg+Z)',
   'Save domemaster as PNG': 'Domemaster als PNG speichern',
   'Reset layers, dome, view and outputs? Only the layers can be restored with undo.': 'Ebenen, Kuppel, Ansicht und Ausgaben zurücksetzen? Nur die Ebenen lassen sich mit „Rückgängig“ wiederherstellen.',
-  'not a HOPE Dome Sim preset': 'kein HOPE-Dome-Sim-Preset', '(unnamed)': '(ohne Namen)', 'Camera': 'Kamera', 'Screen capture': 'Bildschirm',
+  'not a HOPE Dome Sim project': 'kein HOPE-Dome-Sim-Projekt', '(unnamed)': '(ohne Namen)', 'Camera': 'Kamera', 'Screen capture': 'Bildschirm',
 };
 function T(s) { return (LANG === 'de' && s != null && DE[s] !== undefined) ? DE[s] : s; }
 function Tf(key, ...args) { return T(key).replace(/\{(\d+)\}/g, (_, n) => args[+n]); }
@@ -408,7 +435,7 @@ function translateStatic() {
 function h(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = T(text); return e; }
 
 /* ───────────── State ───────────── */
-const KEY = 'domesim.v1';
+const KEY = 'domesim.v1', PROJECT_KEY = 'hopedomesim.project';   // working state, id of the open project
 const MAXL = 8;
 const LABELS = 'ABCDEFGH';
 const COLORS = ['#ff9a3c', '#3cc8ff', '#7ee07a', '#e06bd6', '#ffd23c', '#ff6b6b', '#9d8bff', '#4fe0c4'];
@@ -426,7 +453,7 @@ const defLayer = i => ({
   flipX: false, flipY: false,
 });
 const defState = () => ({
-  project: '',   // project name (shown in the header, used as preset file name)
+  project: '',   // project name (shown in the header, used as file name)
   view: 'inside',
   dome: { diameter: 12, eyeH: 1.2, spring: 1.0, seatDist: 0, seatAng: 180, lens: 0, ambient: 0.07, grid: 0.35, gridOn: true, gridRes: 1, gridLabels: 0 },
   cam: { yaw: 0, pitch: 38, fovRect: 100, fovFish: 180, outYaw: -28, outPitch: 18, outDist: 3.4, outFov: 32 },
@@ -445,7 +472,7 @@ const state = defState();
 function deepAssign(t, s) {
   for (const k in s) {
     const v = s[k];
-    if (!(k in t)) continue;
+    if (!Object.prototype.hasOwnProperty.call(t, k)) continue;
     if (Array.isArray(v)) {
       if (Array.isArray(t[k])) v.forEach((x, i) => {
         if (x && typeof x === 'object') { if (t[k][i]) deepAssign(t[k][i], x); }
@@ -492,8 +519,11 @@ sanitizeOrder();
 let saveT = 0;
 function flushSave() {
   clearTimeout(saveT); saveT = 0;
-  commitHistory();
-  if (!DEMO) { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  commitHistory(); persist();
+}
+function persist() {
+  if (!DEMO) { try { localStorage.setItem(KEY, JSON.stringify(state)); localStorage.setItem(PROJECT_KEY, proj.id); } catch (e) {} }
+  storeProject();
 }
 function save() { clearTimeout(saveT); saveT = setTimeout(flushSave, 250); }
 
@@ -501,9 +531,9 @@ function save() { clearTimeout(saveT); saveT = setTimeout(flushSave, 250); }
    Covers layers, their order and the project name – not the camera, seat or outputs, so that looking around
    never ends up in the history. Changes are grouped by the save() debounce (one slider drag = one step). */
 const hist = { past: [], cur: '', future: [], els: [] };
-function historyCore() {   // left out because they change by themselves: an aspect that follows the source, the id of a named Syphon server
-  const layers = state.layers.map(L => ({ ...L, aspect: L.autoAspect ? undefined : L.aspect, syphonUUID: L.syphonName ? undefined : L.syphonUUID }));
-  return JSON.stringify({ project: state.project, order: state.order, layers });
+function historyCore(st = state) {   // left out because they change by themselves: an aspect that follows the source, the id of a named Syphon server
+  const layers = st.layers.map(L => ({ ...L, aspect: L.autoAspect ? undefined : L.aspect, syphonUUID: L.syphonName ? undefined : L.syphonUUID }));
+  return JSON.stringify({ project: st.project, order: st.order, layers });
 }
 function commitHistory() {
   const c = historyCore();
@@ -525,8 +555,7 @@ function stepHistory(from, to) {
     if (serverKey(L) !== servers[i]) L.syphonUUID = '';   // looked up again by name
     if (sourceKey(L) !== before[i]) restoreSource(i);
   });
-  selectLayer(state.sel); syncUI(); historyButtons();
-  if (!DEMO) { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  selectLayer(state.sel); syncUI(); historyButtons(); persist();
 }
 function undo() { stepHistory(hist.past, hist.future); }
 function redo() { stepHistory(hist.future, hist.past); }
@@ -1014,7 +1043,7 @@ async function connectScreen(i) {
 function connectFile(i, file) {
   if (!file) return;
   const L = state.layers[i];
-  L.fileId = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); L.fileName = file.name;
+  L.fileId = newId(); L.fileName = file.name;
   fileStore.put(L.fileId, file);
   playFile(i, file);
   save();
@@ -1046,24 +1075,48 @@ function playFile(i, file) {
   }
   syncUI();
 }
-// Remembers chosen files in the browser (IndexedDB, this computer only) so that layers survive a reload.
-// Files above the limit are kept for the running session only.
-const fileStore = (() => {
-  const LIMIT = 500e6, session = new Map();
+// Browser database (this computer only): 'files' = media, 'projects' = the project list
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const idb = (() => {
   let dbp = null;
-  const db = () => dbp || (dbp = new Promise((ok, no) => {
-    const r = indexedDB.open('hopedomesim', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('files');
-    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  const open = () => dbp || (dbp = new Promise((ok, no) => {
+    const r = indexedDB.open('hopedomesim', 2);
+    r.onupgradeneeded = () => ['files', 'projects'].forEach(n => { if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); });
+    r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); dbp = null; }; ok(r.result); };
+    r.onerror = () => { dbp = null; no(r.error); };
   }));
-  const run = async (mode, fn) => {
-    const store = (await db()).transaction('files', mode).objectStore('files');
-    return new Promise((ok, no) => { const r = fn(store); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const run = async (name, mode, fn) => {
+    const tx = (await open()).transaction(name, mode);
+    return new Promise((ok, no) => {
+      const r = fn(tx.objectStore(name));
+      tx.oncomplete = () => ok(r.result); tx.onabort = tx.onerror = () => no(tx.error || r.error);   // e.g. storage full
+    });
   };
   return {
-    put(id, file) { session.set(id, file); if (!DEMO && file.size <= LIMIT) run('readwrite', st => st.put(file, id)).catch(e => console.warn('File not remembered:', e)); },
-    async get(id) { return session.get(id) || (DEMO ? null : run('readonly', st => st.get(id)).catch(() => null)); },
-    async prune(keep) { if (DEMO) return; try { for (const id of await run('readonly', st => st.getAllKeys())) if (!keep.has(id)) await run('readwrite', st => st.delete(id)); } catch (e) {} },
+    get: (name, id) => run(name, 'readonly', st => st.get(id)),
+    all: name => run(name, 'readonly', st => st.getAll()),
+    keys: name => run(name, 'readonly', st => st.getAllKeys()),
+    put: (name, id, v) => run(name, 'readwrite', st => st.put(v, id)),
+    del: (name, id) => run(name, 'readwrite', st => st.delete(id)),
+  };
+})();
+// Remembers chosen media files so that layers survive a reload. Files above the limit are kept for the running session only.
+const fileStore = (() => {
+  const LIMIT = 500e6, session = new Map();
+  return {
+    put(id, file) { session.set(id, file); if (!DEMO && file.size <= LIMIT) idb.put('files', id, file).catch(e => console.warn('File not remembered:', e)); },
+    // For media out of a project package: always copied (whatever the size), so that the package may be moved or overwritten
+    async adopt(id, file) { if (DEMO) session.set(id, file); else await idb.put('files', id, file).catch(e => { console.warn('File not remembered:', e); session.set(id, file); }); },
+    async get(id) { return session.get(id) || (DEMO ? null : (await idb.get('files', id).catch(() => null)) || null); },
+    // Removes media that neither the open project nor one in the list uses
+    async prune() {
+      if (DEMO) return;
+      try {
+        const ids = await idb.keys('files'), keep = new Set(session.keys());   // read the ids first: files added meanwhile are safe
+        for (const st of [state, ...(await idb.all('projects')).map(e => e.state)]) st.layers.forEach(L => { if (L.used && L.srcType === 'file') keep.add(L.fileId); });
+        for (const id of ids) if (!keep.has(id)) await idb.del('files', id);
+      } catch (e) { console.warn('Clean-up skipped:', e); }
+    },
   };
 })();
 async function loadStoredFile(i) {
@@ -1805,29 +1858,291 @@ function applyProjectTitle() {
   const n = (state.project || '').trim();
   document.title = (n ? n + ' – ' : '') + 'HOPE Dome Sim';
 }
-// Replaces the whole state (preset import, reset) and reconnects the sources. Running outputs keep running.
-function applyState(p) {
+// Replaces the whole state and reconnects the sources. Running outputs keep running.
+// next: the project the new state belongs to; without it the open project itself is changed (reset, can be undone)
+function applyState(p, next) {
   flushSave();
+  if (next) proj = next;
   const on = { master: state.out.master.on, view: state.out.view.on }, names = state.out.master.name + '|' + state.out.view.name;
   state.layers.forEach(L => { L.used = false; });
   deepAssign(state, p);
   for (const k of ['master', 'view']) state.out[k].on = on[k];
   if (names !== state.out.master.name + '|' + state.out.view.name) ['master', 'view'].forEach(k => { if (on[k]) outStartMsg(k); });
   sanitizeOrder();
+  if (next) { hist.past.length = hist.future.length = 0; hist.cur = historyCore(); historyButtons(); }   // undo never crosses projects
   state.layers.forEach((_, i) => restoreSource(i));
-  selectLayer(state.sel); setView(state.view); setShowUI(state.showUI); setShowMode(state.show.on); save();
+  selectLayer(state.sel); setView(state.view); setShowUI(state.showUI); setShowMode(state.show.on); flushSave();
 }
-function importPreset(text) {
-  try {
-    const p = JSON.parse(text);
-    if (!p || !Array.isArray(p.layers)) throw new Error(T('not a HOPE Dome Sim preset'));
-    applyState(p);
-  } catch (e) { alert(Tf('Invalid preset: {0}', e.message)); }
+
+/* ───────────── Projects ─────────────
+   Every project has an entry in the browser database and is saved there automatically, so switching, opening or
+   starting a new one never loses anything. A project can also be written to a file: .json (settings only) or
+   .domesim (a ZIP archive with the settings and all media files). */
+let proj = { id: '', handle: null, fileName: '', saved: '' };   // open project; handle = its file on disk (Chrome), saved = content at the last save
+try { proj.id = (!DEMO && localStorage.getItem(PROJECT_KEY)) || ''; } catch (e) {}
+if (!proj.id) proj.id = newId();
+const projects = new Map();   // id → { id, name, used, state, handle, fileName, saved }
+const projUI = { list: null, status: null, key: '' };
+let libraryReady = false;
+function projectData() {
+  const d = JSON.parse(JSON.stringify(state));
+  d.out.master.on = d.out.view.on = false;
+  return { app: 'HOPE Dome Sim', format: 1, ...d };
 }
+// What counts as a change of the project (looking around, selection or window settings do not)
+function contentKey(st = state) {
+  const o = st.out;
+  return historyCore(st) + JSON.stringify([st.dome, o.fps, o.flip, ...['master', 'view'].map(k => [o[k].name, o[k].size, o[k].grid])]);
+}
+const EMPTY_KEY = contentKey(defState());
+function storeProject() {
+  if (!libraryReady) return;
+  if (projects.has(proj.id) || contentKey() !== EMPTY_KEY) {   // an untouched new project is not listed
+    const e = { id: proj.id, name: (state.project || '').trim(), used: Date.now(), state: projectData(), handle: proj.handle, fileName: proj.fileName, saved: proj.saved };
+    projects.set(e.id, e);
+    if (!DEMO) idb.put('projects', e.id, e).catch(err => console.warn('Project not remembered:', err));
+  }
+  renderProjects();
+}
+const libraryLoaded = async () => {
+  if (!DEMO) try { (await idb.all('projects')).forEach(e => projects.set(e.id, e)); } catch (e) { console.warn('Project list not available:', e); }
+  const e = projects.get(proj.id);
+  if (e) { proj.handle = e.handle; proj.fileName = e.fileName; proj.saved = e.saved; }
+  libraryReady = true;
+  storeProject(); fileStore.prune();
+};
+let library = null;   // promise, set at start-up
+function toast(text) {
+  const el = document.getElementById('toast');
+  el.textContent = text; el.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2600);
+}
+function renderProjects() {
+  if (!projUI.status) return;
+  projUI.status.textContent = !proj.fileName ? T('Kept in this browser · not saved as a file yet')
+    : Tf(proj.saved === contentKey() ? 'File: {0}' : 'File: {0} · changed since', proj.fileName);
+  if (!projUI.list) return;
+  const day = new Date().toDateString(), items = [...projects.values()].sort((a, b) => (b.id === proj.id) - (a.id === proj.id) || b.used - a.used);
+  const rows = items.map(e => {
+    const d = new Date(e.used);
+    return [e.id, e.name || T('Untitled'), e.id === proj.id ? T('open') : d.toDateString() === day ? d.toLocaleTimeString(LANG, { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString(LANG)];
+  });
+  const key = JSON.stringify(rows);
+  if (key === projUI.key) return;   // do not rebuild the list under the mouse pointer
+  projUI.key = key; projUI.list.textContent = '';
+  if (!rows.length) projUI.list.append(h('div', 'status', 'Projects appear here as soon as you change something.'));
+  rows.forEach(([id, name, when]) => {
+    const row = h('div', 'prow' + (id === proj.id ? ' cur' : '')), b = h('button', 'open'), nm = h('span', 'nm'), x = h('button', 'del');
+    nm.textContent = b.title = name; b.type = x.type = 'button';
+    const w = h('span', 'when'); w.textContent = when; b.append(nm, w);
+    b.addEventListener('click', () => { if (id !== proj.id) switchProject(id); });
+    x.innerHTML = ICON.x; x.title = T('Delete project'); x.setAttribute('aria-label', x.title);
+    x.addEventListener('click', () => deleteProject(id, name));
+    row.append(b, x); projUI.list.append(row);
+  });
+}
+// Missing fields (older files) get their default instead of the value of the project that was open before
+function completeState(p) {
+  const st = defState();
+  st.layers.forEach(L => { L.used = false; }); st.order.length = 0;
+  deepAssign(st, p);
+  return st;
+}
+async function newProject() { await library; applyState(defState(), { id: newId(), handle: null, fileName: '', saved: '' }); }
+async function switchProject(id) {
+  await library; flushSave();
+  const e = (DEMO ? null : await idb.get('projects', id).catch(() => null)) || projects.get(id);   // another tab may have changed it
+  if (e) applyState(completeState(e.state), { id, handle: e.handle, fileName: e.fileName, saved: e.saved });
+}
+async function deleteProject(id, name) {
+  if (id === proj.id || !confirm(Tf('Delete “{0}” from this browser? This cannot be undone. Saved project files are not touched.', name))) return;
+  projects.delete(id); renderProjects();
+  if (!DEMO) await idb.del('projects', id).catch(e => console.warn(e));   // its media are removed at the next start
+}
+
+/* ───── Project files ───── */
 function download(blob, name) {
-  const a = h('a'); a.download = (projectSlug() ? projectSlug() + '_' : '') + name;
+  const a = h('a'); a.download = name;
   a.href = URL.createObjectURL(blob);
-  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+const fileBase = () => projectSlug() || 'dome-sim-project';
+// Asks where to save. null = cancelled, undefined = not supported by this browser → normal download
+async function askSaveHandle(name, description, accept) {
+  if (!window.showSaveFilePicker) return undefined;
+  try { return await window.showSaveFilePicker({ suggestedName: name, types: [{ description: T(description), accept }] }); }
+  catch (e) { return e.name === 'AbortError' ? null : undefined; }
+}
+async function writeHandle(handle, data) {   // the old file stays intact until close() succeeds
+  const w = await handle.createWritable();
+  try { await w.write(data); await w.close(); } catch (e) { try { await w.abort(); } catch (e2) {} throw e; }
+}
+async function mayWrite(handle) {
+  const o = { mode: 'readwrite' };
+  return !handle.queryPermission || await handle.queryPermission(o) === 'granted' || await handle.requestPermission(o) === 'granted';
+}
+let saving = false;
+async function saveProject(saveAs) {
+  if (saving) return;
+  saving = true;
+  try {
+    flushSave();
+    const target = proj, key = contentKey(), blob = new Blob([JSON.stringify(projectData(), null, 1)], { type: 'application/json' });
+    let handle = saveAs ? null : target.handle, name = fileBase() + '.json';
+    if (handle) {
+      if (!await mayWrite(handle)) throw new Error(T('the browser was not allowed to write the file'));
+      try { await writeHandle(handle, blob); } catch (e) { if (e.name !== 'NotFoundError') throw e; handle = null; }   // moved or deleted: ask again
+    }
+    if (!handle) {
+      handle = await askSaveHandle(name, 'HOPE Dome Sim project', { 'application/json': ['.json'] });
+      if (handle === null) return;
+      if (handle) await writeHandle(handle, blob); else download(blob, name);
+    }
+    target.handle = handle || null; target.fileName = handle ? handle.name : name; target.saved = key;
+    if (target === proj) storeProject();
+    toast(Tf('Saved: {0}', target.fileName));
+  } catch (e) { alert(Tf('Could not save: {0}', e.message)); }
+  finally { saving = false; }
+}
+async function askOpenProject() {
+  if (window.showOpenFilePicker) {
+    let hs; try { hs = await window.showOpenFilePicker(); } catch (e) { if (e.name === 'AbortError') return; }
+    if (hs) { openProjectFile(await hs[0].getFile(), hs[0]); return; }
+  }
+  const f = h('input'); f.type = 'file';
+  f.onchange = () => { if (f.files[0]) openProjectFile(f.files[0]); }; f.click();
+}
+// Opens a .json or .domesim file as its own entry in the list
+async function openProjectFile(file, handle = null) {
+  try {
+    await library;
+    const zip = await isZip(file);
+    const p = zip ? await readPackage(file) : JSON.parse(await file.text());
+    if (!p || !Array.isArray(p.layers)) throw new Error(T('not a HOPE Dome Sim project'));
+    if (zip) handle = null;   // “Save” writes settings only and must not replace a package
+    flushSave();
+    const st = completeState(p), key = contentKey(st);
+    let id = null;
+    for (const e of projects.values()) {
+      const same = handle && e.handle && await handle.isSameEntry(e.handle).catch(() => false), k = contentKey(completeState(e.state));
+      if (k === key || (same && e.saved === k)) { id = e.id; break; }   // already in the list without other changes: no second entry
+      if (same) { e.handle = null; e.fileName = ''; e.saved = ''; if (e.id === proj.id) Object.assign(proj, { handle: null, fileName: '', saved: '' }); else if (!DEMO) idb.put('projects', e.id, e).catch(() => {}); }   // has unsaved changes: must not overwrite this file later
+    }
+    applyState(st, { id: id || newId(), handle, fileName: zip ? '' : file.name, saved: zip ? '' : key });
+    toast(Tf('Opened: {0}', file.name));
+  } catch (e) { alert(Tf('Cannot open the project: {0}', e.message)); }
+}
+
+/* ───── Project package (.domesim) ─────
+   A plain ZIP archive without compression (videos are compressed already): project.json + media/…
+   Renamed to .zip it opens with any archive tool. */
+// Checksums are calculated in a worker, so that packing large videos does not interrupt running outputs.
+function crcWorker() {
+  const url = URL.createObjectURL(new Blob([`
+    const T = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[n] = c; }
+    onmessage = async e => {
+      try {
+        let c = 0xFFFFFFFF;
+        const rd = e.data.stream().getReader();
+        for (;;) {
+          const { done, value } = await rd.read();
+          if (done) break;
+          for (let i = 0; i < value.length; i++) c = T[(c ^ value[i]) & 255] ^ (c >>> 8);
+          postMessage({ bytes: value.length });
+        }
+        postMessage({ crc: (c ^ 0xFFFFFFFF) >>> 0 });
+      } catch (err) { postMessage({ error: err.message }); }
+    };`], { type: 'text/javascript' }));
+  const w = new Worker(url); URL.revokeObjectURL(url);
+  return {
+    crc: (blob, onBytes) => new Promise((ok, no) => {
+      w.onmessage = ({ data: m }) => { if (m.error) no(new Error(m.error)); else if (m.bytes) onBytes(m.bytes); else ok(m.crc); };
+      w.onerror = e => no(new Error(e.message));
+      w.postMessage(blob);
+    }),
+    end: () => w.terminate(),
+  };
+}
+async function makeZip(entries, onProgress) {   // entries: [{ path, blob }]
+  const total = entries.reduce((n, e) => n + e.blob.size, 0), parts = [], dir = [], now = new Date();
+  const time = now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1, date = (now.getFullYear() - 1980) << 9 | (now.getMonth() + 1) << 5 | now.getDate();
+  const sums = [], worker = crcWorker();
+  let off = 0, read = 0;
+  try { for (const { blob } of entries) sums.push(await worker.crc(blob, n => { read += n; onProgress(read / total); })); } finally { worker.end(); }
+  for (const { path, blob } of entries) {
+    const name = new TextEncoder().encode(path), crc = sums.shift();
+    // fields shared by the local header and the directory entry: version, flags (UTF-8 names), method 0, time, CRC, sizes
+    const common = v => { [[20, 2], [0x0800, 2], [0, 2], [time, 2], [date, 2], [crc, 4], [blob.size, 4], [blob.size, 4], [name.length, 2], [0, 2]].forEach(([x, n]) => v(x, n)); };
+    const pack = (len, fill) => { const b = new DataView(new ArrayBuffer(len)); let o = 0; fill((x, n) => { if (n === 2) b.setUint16(o, x, true); else b.setUint32(o, x, true); o += n; }); return b.buffer; };
+    parts.push(pack(30, v => { v(0x04034b50, 4); common(v); }), name, blob);
+    dir.push(pack(46, v => { v(0x02014b50, 4); v(0x0314, 2); common(v); v(0, 2); v(0, 2); v(0, 2); v(0o100644 * 65536, 4); v(off, 4); }), name);   // “made by Unix” + rw-r--r--: keeps unzip from converting the names
+    off += 30 + name.length + blob.size;
+  }
+  const size = dir.reduce((n, b) => n + b.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);
+  end.setUint32(12, size, true); end.setUint32(16, off, true);
+  return new Blob([...parts, ...dir, end.buffer], { type: 'application/octet-stream' });
+}
+const isZip = async file => { const b = new Uint8Array(await file.slice(0, 4).arrayBuffer()); return b[0] === 0x50 && b[1] === 0x4b && b[2] === 3 && b[3] === 4; };
+// Returns path → function that yields the content. Also reads packages that were packed again with compression.
+async function readZip(file) {
+  const bad = () => new Error(T('the file is damaged or incomplete'));
+  const view = async (a, b) => { if (a < 0 || b > file.size) throw bad(); return new DataView(await file.slice(a, b).arrayBuffer()); };
+  const t0 = Math.max(0, file.size - 65557), tail = await view(t0, file.size);
+  let e = tail.byteLength - 22; while (e >= 0 && tail.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw bad();
+  const count = tail.getUint16(e + 10, true), start = tail.getUint32(e + 16, true), dir = await view(start, start + tail.getUint32(e + 12, true)), out = new Map();
+  for (let n = 0, o = 0; n < count; n++) {
+    if (o + 46 > dir.byteLength || dir.getUint32(o, true) !== 0x02014b50) throw bad();
+    const method = dir.getUint16(o + 10, true), size = dir.getUint32(o + 20, true), nl = dir.getUint16(o + 28, true), off = dir.getUint32(o + 42, true);
+    if (o + 46 + nl > dir.byteLength) throw bad();
+    const path = new TextDecoder().decode(new Uint8Array(dir.buffer, o + 46, nl));
+    out.set(path, async () => {
+      const lh = await view(off, off + 30), a = off + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+      if (lh.getUint32(0, true) !== 0x04034b50 || a + size > file.size || (method !== 0 && method !== 8)) throw bad();
+      const raw = file.slice(a, a + size);
+      return method ? new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob() : raw;
+    });
+    o += 46 + nl + dir.getUint16(o + 30, true) + dir.getUint16(o + 32, true);
+  }
+  return out;
+}
+async function exportPackage() {
+  if (saving) return;
+  saving = true;
+  try {
+    flushSave();
+    const data = projectData(), entries = [], media = [], missing = [], name = fileBase() + '.domesim';
+    for (const L of data.layers) {
+      if (!L.used || L.srcType !== 'file' || !L.fileId || media.some(m => m.id === L.fileId)) continue;
+      const f = await fileStore.get(L.fileId);
+      if (!f) { missing.push(L.fileName || L.name); continue; }
+      const path = `media/${media.length + 1}-${(L.fileName || 'file').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_')}`;
+      media.push({ id: L.fileId, path, name: L.fileName, type: f.type }); entries.push({ path, blob: f });
+    }
+    if (missing.length && !confirm(Tf('These files are no longer available and will be missing: {0}. Export anyway?', missing.join(', ')))) return;
+    entries.unshift({ path: 'project.json', blob: new Blob([JSON.stringify({ ...data, media }, null, 1)]) });
+    if (entries.reduce((n, e) => n + e.blob.size + 1000, 0) >= 2 ** 32) throw new Error(T('the media files are larger than 4 GB in total'));
+    const handle = await askSaveHandle(name, 'HOPE Dome Sim project with media', { 'application/octet-stream': ['.domesim'] });   // before packing: needs the fresh click
+    if (handle === null) return;
+    let shown = 0;
+    const zip = await makeZip(entries, f => { const t = performance.now(); if (t - shown > 200) { shown = t; toast(Tf('Packing media … {0} %', Math.round(f * 100))); } });
+    if (handle) await writeHandle(handle, zip); else download(zip, name);
+    toast(Tf('Saved: {0}', handle ? handle.name : name));
+  } catch (e) { alert(Tf('Could not save: {0}', e.message)); }
+  finally { saving = false; }
+}
+async function readPackage(file) {
+  const zip = await readZip(file), main = [...zip.keys()].find(k => /(^|\/)project\.json$/.test(k) && !k.startsWith('__MACOSX'));
+  if (!main) throw new Error(T('not a HOPE Dome Sim project'));
+  const p = JSON.parse(await (await zip.get(main)()).text()), base = main.slice(0, -'project.json'.length);
+  for (const m of Array.isArray(p.media) ? p.media : []) {
+    if (!m || typeof m.id !== 'string' || !zip.has(base + m.path) || await fileStore.get(m.id)) continue;
+    toast(T('Reading media …'));
+    await fileStore.adopt(m.id, new File([await zip.get(base + m.path)()], String(m.name || 'file'), { type: String(m.type || '') }));
+  }
+  return p;
 }
 function buildPanel() {
   // ───── left: layers ─────
@@ -1859,18 +2174,16 @@ function buildPanel() {
   // ───── right: output & view ─────
   const d = state.dome, cm = state.cam, o = state.out;
 
-  // Preset: fixed bar at the very top (not collapsible)
-  const pb = h('div', 'presetbar'); pb.append(h('div', 'presetlabel', 'Preset')); panelR.append(pb);
-  mkBtns(pb, [
-    ['Export', () => download(new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' }), 'hope-dome-sim-preset.json')],
-    ['Import', () => {
-      const f = h('input'); f.type = 'file'; f.accept = '.json,application/json';
-      f.onchange = async () => {
-        if (f.files[0]) importPreset(await f.files[0].text());
-      }; f.click();
-    }],
-    ['Reset all', () => { if (confirm(T('Reset layers, dome, view and outputs? Only the layers can be restored with undo.'))) applyState(defState()); }],
-  ]);
+  // Project: fixed bar at the very top (not collapsible), below it the project list
+  const pb = h('div', 'presetbar'); pb.append(h('div', 'presetlabel', 'Project')); panelR.append(pb);
+  const tips = (row, list) => list.forEach((t, i) => { row.children[i].title = T(t); });
+  tips(mkBtns(pb, [['New', newProject], ['Open …', askOpenProject], ['Save', () => saveProject(false)]]),
+    ['Start a new project (the current one stays in the list)', 'Open a project file (Cmd/Ctrl+O)', 'Save as a file (Cmd/Ctrl+S) · save as … (Shift+Cmd/Ctrl+S)']);
+  tips(mkBtns(pb, [['Export with media …', exportPackage],
+    ['Reset all', () => { if (confirm(T('Reset layers, dome, view and outputs? Only the layers can be restored with undo.'))) applyState(defState()); }]]),
+    ['One file including all videos and images, for moving to another computer']);
+  projUI.status = h('div', 'status'); pb.append(projUI.status);
+  if (!DEMO) { projUI.list = h('div', 'plist'); mkSection(panelR, 'Recent projects').append(projUI.list); renderProjects(); }
 
   const vb = mkSection(panelR, 'View & dome');
   mkSlider(vb, 'Diameter', d, 'diameter', 4, 40, 0.5, { fmt: v => v + ' m', onInput: () => { seat.inp.max = (d.diameter / 2 * 0.9).toFixed(1); d.seatDist = Math.min(d.seatDist, d.diameter / 2 * 0.9); } });
@@ -2185,7 +2498,7 @@ function saveMasterPNG() {
   gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fbo);
   const cv = document.createElement('canvas'); cv.width = cv.height = n;
   cv.getContext('2d').putImageData(new ImageData(px, n, n), 0, 0);
-  cv.toBlob(b => { if (b) download(b, `domemaster-${n}.png`); }, 'image/png');
+  cv.toBlob(b => { if (b) download(b, (projectSlug() ? projectSlug() + '_' : '') + `domemaster-${n}.png`); }, 'image/png');
 }
 function openDomeWindow() {
   if (domeWin.w && !domeWin.w.closed) { domeWin.w.focus(); return; }
@@ -2599,6 +2912,11 @@ function updateHint() {
     : 'Drag: orbit · drag the yellow seat: audience position · two fingers ↑↓: distance · drag corners: perspective · Alt+scroll: scale layer');
 }
 addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && /^[so]$/i.test(e.key)) {   // also while typing in a field
+    e.preventDefault(); if (e.repeat) return;
+    if (e.key.toLowerCase() === 's') saveProject(e.shiftKey); else askOpenProject();
+    return;
+  }
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && document.activeElement.type !== 'range') return;
   const k = e.key.toLowerCase();
   if ((e.metaKey || e.ctrlKey) && (k === 'z' || k === 'y')) { e.preventDefault(); if (k === 'y' || e.shiftKey) redo(); else undo(); return; }
@@ -2617,7 +2935,7 @@ addEventListener('keydown', e => {
   else if (k === '-') { zoomFov(1.075); syncUI(); save(); }
 });
 
-// Files dropped anywhere: on a layer row = replace its source, elsewhere = new layer, .json = preset.
+// Files dropped anywhere: on a layer row = replace its source, elsewhere = new layer, .json / .domesim = open project.
 // (Without this the browser would leave the page and open the file.)
 const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); document.body.classList.add('filedrop'); } });
@@ -2627,8 +2945,12 @@ addEventListener('drop', async e => {
   if (!hasFiles(e)) return;
   e.preventDefault();
   const files = [...e.dataTransfer.files], row = e.target.closest && e.target.closest('.lrow');
-  const json = files.find(f => /\.json$/i.test(f.name));
-  if (json) { importPreset(await json.text()); return; }
+  const pi = files.findIndex(f => /\.(json|domesim|zip)$/i.test(f.name));
+  if (pi >= 0) {   // with the handle (Chrome), “Save” can write back to the dropped file
+    const it = [...e.dataTransfer.items].filter(x => x.kind === 'file')[pi];
+    openProjectFile(files[pi], it && it.getAsFileSystemHandle ? await it.getAsFileSystemHandle().catch(() => null) : null);
+    return;
+  }
   files.forEach((f, n) => {
     let id = n === 0 && row ? Number(row.dataset.id) : addLayer();
     if (id < 0) id = state.sel;                    // all layers in use: replace the selected one
@@ -2671,8 +2993,7 @@ else {
     refreshDevices();
     if (navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', onDeviceChange);
     state.layers.forEach((L, i) => { if (L.used) restoreSource(i); });
-    fileStore.prune(new Set(state.layers.filter(L => L.used && L.srcType === 'file').map(L => L.fileId)));
-    commitHistory();
+    commitHistory(); library = libraryLoaded();
     renderServers(); bridgeStatus(); if (IS_LOCAL) bridgeConnect();   // hosted pages never touch localhost
     scheduleFrame();
     // Watchdog: if the rAF chain breaks (e.g. window was occluded at start), kick it off again right away
@@ -2686,7 +3007,7 @@ else {
   }
 }
 // for debugging in the console
-window.__dome = { undo, redo, hist, applyState, importPreset, saveMasterPNG, outFbos, housekeeping, getCtx: () => mainCtx, drawDomeWindow, perf, tick, scheduleFrame, bridge, slots, state, domeWin, attachDomeWindow, openDomeWindow, setShowMode, geom, cam, screenToDir, dirToScreen, layerUV, squareToQuad, invertH, dirToPlane, planeToDir };
+window.__dome = { undo, redo, hist, applyState, openProjectFile, saveProject, exportPackage, newProject, switchProject, projects, idb, getProj: () => proj, saveMasterPNG, outFbos, housekeeping, getCtx: () => mainCtx, drawDomeWindow, perf, tick, scheduleFrame, bridge, slots, state, domeWin, attachDomeWindow, openDomeWindow, setShowMode, geom, cam, screenToDir, dirToScreen, layerUV, squareToQuad, invertH, dirToPlane, planeToDir };
 })();
 </script>
 </body>

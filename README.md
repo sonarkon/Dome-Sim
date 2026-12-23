@@ -29,7 +29,7 @@ Created by **Sonarkon** · <https://github.com/sonarkon/Dome-Sim>
 - **Grid overlay** with adjustable resolution (45°/30° down to 10°/5°) and optional labels: cell IDs (A1 …) or az/el coordinates. Toggle and strength sit in the toolbar; the grid can also be shown in the domemaster window and the domemaster Syphon output.
 - **Audience position:** eye height, dome rim height (springline offset), seat distance/angle, draggable seat in the outside view.
 - **Sources:** Syphon (via the bridge, macOS), camera / virtual cam, window / screen capture, video files (loop, play/pause, scrub timeline) and still images, built-in test patterns (16:9, 2:1 equirect, 1:1 domemaster).
-- **Projects & presets:** project name field above the layers; presets export as JSON named after the project.
+- **Projects:** saved automatically, with a list of recent projects to switch between. Save and open them as files (`Cmd/Ctrl+S`, `Cmd/Ctrl+O`), or export one file including all videos and images for another computer.
 - **Outputs:** Syphon servers for the domemaster and/or the current view, plus a separate **domemaster window** for an external monitor.
 - **Show mode:** throttles only the local preview so outputs get more GPU.
 - English and German UI (English by default; switch in the top left).
@@ -99,11 +99,15 @@ Nothing from Syphon is redistributed here. The bridge listens on `127.0.0.1` onl
 | Show mode | `S` |
 | Domemaster window | `D` (double-click or `F` in it for fullscreen) |
 | Undo / redo (layers) | `Cmd/Ctrl+Z` / `Shift+Cmd/Ctrl+Z` |
-| Add video, image or preset | drop the file on the page (new layer) or on a layer row (replace its source) |
+| Save project as a file / save as … | `Cmd/Ctrl+S` / `Shift+Cmd/Ctrl+S` |
+| Open project file | `Cmd/Ctrl+O` or drop the file on the page |
+| Add video or image | drop the file on the page (new layer) or on a layer row (replace its source) |
 
 ## Good to know
 
-- **Media files are remembered.** Videos and images up to 500 MB are kept in the browser's own storage on this computer, so layers survive a reload. Larger files and presets opened on another computer ask for the file again. Nothing is uploaded.
+- **Projects live in the browser.** Every project is saved automatically in this browser, separately for each address (`localhost:8766` and the hosted page have their own lists). Clearing the browser data removes them, so save important projects as a file.
+- **Project files:** *Save* writes a small `.json` with all settings, but without media. In Chrome and Edge, saving again updates the same file; other browsers download a new copy each time. *Export with media* writes a `.domesim` file that also contains the videos and images (up to 4 GB in total). It is an ordinary ZIP archive: rename it to `.zip` to get at the files.
+- **Media files are remembered.** Videos and images up to 500 MB are kept in the browser's own storage on this computer, so layers survive a reload. Larger files, and `.json` projects opened on another computer, ask for the file again. Nothing is uploaded.
 - **Video codecs** depend on the browser: H.264 MP4 and VP9/AV1 WebM are safe choices, ProRes and HAP do not play.
 - **Still image:** *Save domemaster as PNG* writes the current domemaster in the resolution chosen under *Max. resolution*.
 - **During a show** the Syphon outputs keep running when the browser window is covered or in the background, the display is kept awake, and the browser asks before the page is closed.
@@ -133,4 +137,5 @@ HOPE Dome Sim is free and open source. If it helps your work, you can support it
 - Start mit Syphon: `./bridge/start.command`, ohne Syphon: `python3 -m http.server 8765`.
 - **Technik:** der Simulator ist reines HTML/CSS/JavaScript mit WebGL2 (keine Bibliotheken, kein Build); die Brücke ist Objective-C mit Syphon.framework; Python 3 wird nur als einfacher lokaler Webserver verwendet.
 - Videos und Bilder lassen sich auf die Seite ziehen und bleiben nach dem Neuladen erhalten (bis 500 MB, nur lokal im Browser). Rückgängig mit `Cmd/Strg+Z`, Standbild über *Domemaster als PNG speichern*.
+- **Projekte** werden automatisch im Browser gespeichert und stehen unter *Zuletzt verwendet*. `Cmd/Strg+S` speichert eine Projektdatei (ohne Medien), `Cmd/Strg+O` öffnet sie. *Export mit Medien* packt alles samt Videos und Bildern in eine Datei für einen anderen Rechner (bis 4 GB).
 - Die Oberfläche ist zweisprachig (Standard Englisch, DE/EN-Umschalter oben links).
