@@ -59,8 +59,22 @@ static NSMutableArray *gConns;
 static NSData *gLastServerList;
 
 /* ───── Connections ───── */
-@interface Sub : NSObject
+@class Conn, Sub;
+// One Syphon client per server, shared by all layers (and browser tabs) that show it. Several clients of the same server
+// do not work reliably: stopping one of them often cuts off the frames of the others.
+@interface Source : NSObject
 @property id<SYClient> client;
+@property NSString *uuid;
+@property NSMutableArray<Sub *> *subs;   // guarded by @synchronized(source)
+@end
+@implementation Source @end
+static NSMutableDictionary<NSString *, Source *> *gSources;   // by server uuid, main thread only
+
+// Subscription: a layer (slot) of a browser connection that receives a source
+@interface Sub : NSObject
+@property Source *source;
+@property (weak) Conn *conn;
+@property (atomic) BOOL stopped;
 @property int slot, maxWidth;
 @property double minInterval;
 @property double last;
@@ -140,10 +154,22 @@ static void broadcastServers(BOOL force) {
 }
 
 /* ───── Syphon → Browser ───── */
-static void stopSub(Sub *s) { [s.client stop]; s.client = nil; }
+// Ends a subscription. The client is kept for a moment, because the same source is often needed again right away
+// (changed settings, undo, project switch).
+static void stopSub(Sub *s) {
+    Source *src = s.source;
+    s.stopped = YES;
+    @synchronized (src) { [src.subs removeObject:s]; }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (src.subs.count || gSources[src.uuid] != src) return;
+        [src.client stop]; src.client = nil;
+        [gSources removeObjectForKey:src.uuid];
+    });
+}
 static void encodeAndSend(Conn *c, Sub *sub) {
     @autoreleasepool {
-        id<MTLTexture> tex = [sub.client newFrameImage];
+        id<MTLTexture> tex = nil;
+        if (!sub.stopped) @synchronized (sub.source) { tex = [sub.source.client newFrameImage]; }
         if (!tex || !c.alive) return;
         int w = (int)tex.width, h = (int)tex.height;
         if (w != sub.origW || h != sub.origH) {
@@ -158,7 +184,7 @@ static void encodeAndSend(Conn *c, Sub *sub) {
         }
         NSData *jpg = [gCI JPEGRepresentationOfImage:img colorSpace:gSRGB
                                              options:@{ (__bridge id)kCGImageDestinationLossyCompressionQuality: @0.82 }];
-        if (!jpg) return;
+        if (!jpg || sub.stopped) return;
         NSMutableData *msg = [NSMutableData dataWithCapacity:jpg.length + 1];
         uint8_t slot = (uint8_t)sub.slot;
         [msg appendBytes:&slot length:1];
@@ -171,7 +197,7 @@ static void encodeAndSend(Conn *c, Sub *sub) {
 static void scheduleEncode(Conn *c, Sub *s) {
     double delay;
     @synchronized (s) {
-        if (s.busy || !s.dirty || !c.alive) return;
+        if (s.busy || !s.dirty || s.stopped || !c.alive) return;
         s.busy = YES;
         delay = MAX(0, s.last + s.minInterval - CFAbsoluteTimeGetCurrent());
     }
@@ -184,25 +210,46 @@ static void scheduleEncode(Conn *c, Sub *s) {
         scheduleEncode(c, s);
     });
 }
-static void subscribe(Conn *c, int slot, NSString *uuid, int maxW, double fps) {
-    Sub *old = c.subs[@(slot)];
-    if (old) { stopSub(old); [c.subs removeObjectForKey:@(slot)]; }
-    NSDictionary *desc = descriptionForUUID(uuid);
-    if (!desc) { sendJSON(c, @{ @"type": @"error", @"slot": @(slot), @"code": @"server_not_found", @"message": @"Syphon server not found" }); return; }
-    Sub *sub = [Sub new];
-    sub.slot = slot; sub.maxWidth = maxW; sub.minInterval = 1.0 / MAX(5.0, MIN(fps, 120.0));
-    __weak Conn *wc = c;
-    __weak Sub *ws = sub;
-    id<SYClient> cl = [(id<SYClient>)[gClientClass alloc] initWithServerDescription:desc device:gDevice options:nil newFrameHandler:^(id client) {
-        Conn *cc = wc; Sub *ss = ws;
-        if (!cc || !ss || !cc.alive) return;
-        @synchronized (ss) { ss.dirty = YES; }
-        scheduleEncode(cc, ss);
+static void requestFrame(Sub *s) {
+    Conn *c = s.conn;
+    if (!c) return;
+    @synchronized (s) { s.dirty = YES; }
+    scheduleEncode(c, s);
+}
+static Source *sourceForUUID(NSString *uuid, NSDictionary *desc) {
+    Source *src = gSources[uuid];
+    if (src) return src;
+    src = [Source new];
+    src.uuid = uuid; src.subs = [NSMutableArray array];
+    __weak Source *weakSrc = src;
+    src.client = [(id<SYClient>)[gClientClass alloc] initWithServerDescription:desc device:gDevice options:nil newFrameHandler:^(id client) {
+        Source *so = weakSrc;
+        if (!so) return;
+        NSArray<Sub *> *subs;
+        @synchronized (so) { subs = [so.subs copy]; }
+        for (Sub *s in subs) requestFrame(s);
     }];
-    if (!cl) { sendJSON(c, @{ @"type": @"error", @"slot": @(slot), @"code": @"client_failed", @"message": @"Client could not be created" }); return; }
-    sub.client = cl;
-    c.subs[@(slot)] = sub;
+    if (!src.client) return nil;
+    if (!gSources) gSources = [NSMutableDictionary dictionary];
+    return gSources[uuid] = src;
+}
+static void subscribe(Conn *c, int slot, NSString *uuid, int maxW, double fps) {
+    Sub *sub = c.subs[@(slot)];
+    NSDictionary *desc = descriptionForUUID(uuid);
+    if (sub && !(desc && [sub.source.uuid isEqual:uuid])) { stopSub(sub); [c.subs removeObjectForKey:@(slot)]; sub = nil; }
+    if (!desc) { sendJSON(c, @{ @"type": @"error", @"slot": @(slot), @"code": @"server_not_found", @"message": @"Syphon server not found" }); return; }
+    if (!sub) {
+        Source *src = sourceForUUID(uuid, desc);
+        if (!src) { sendJSON(c, @{ @"type": @"error", @"slot": @(slot), @"code": @"client_failed", @"message": @"Client could not be created" }); return; }
+        sub = [Sub new];
+        sub.slot = slot; sub.conn = c; sub.source = src;
+        c.subs[@(slot)] = sub;
+        @synchronized (src) { [src.subs addObject:sub]; }
+    }
+    sub.maxWidth = maxW; sub.minInterval = 1.0 / MAX(5.0, MIN(fps, 120.0));
+    sub.origW = 0;   // announce the size (again)
     sendJSON(c, @{ @"type": @"subscribed", @"slot": @(slot) });
+    requestFrame(sub);   // the current picture, also if the source is standing still
 }
 
 /* ───── Browser → Syphon ───── */
