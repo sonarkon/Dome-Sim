@@ -267,6 +267,7 @@ const DE = {
   '16:9 rectangle': '16:9 Rechteck', '2:1 panorama (equirect)': '2:1 Panorama (Equirect)', '1:1 domemaster (fisheye)': '1:1 Domemaster (Fisheye)',
   'Syphon server': 'Syphon-Server', '— choose server —': '— Server wählen —', '— bridge not connected —': '— Brücke nicht verbunden —',
   'Transfer': 'Übertragung', '960 px wide': '960 px breit', '1280 px wide': '1280 px breit', '1920 px wide': '1920 px breit', '2560 px wide': '2560 px breit',
+  'Alpha channel': 'Alphakanal', 'Off (opaque)': 'Aus (deckend)', 'On': 'An', 'On (straight alpha)': 'An (Straight Alpha)',
   'Original': 'Original', 'Refresh server list': 'Server-Liste aktualisieren',
   'Device': 'Gerät', 'Default camera': 'Standardkamera', '— load devices first —': '— zuerst „Geräte laden“ —',
   'Load devices': 'Geräte laden', 'Reconnect': 'Neu verbinden', 'Choose window / screen …': 'Fenster / Bildschirm wählen …', 'File': 'Datei',
@@ -443,7 +444,7 @@ const BLEND_OPTS = [[0, 'Over'], [1, 'Add'], [3, 'Subtract'], [4, 'Multiply'], [
 const defLayer = i => ({
   used: i < 2, locked: false, name: 'Layer ' + LABELS[i],
   on: true, srcType: 'test', deviceId: '', testKind: 0, fileId: '', fileName: '',
-  syphonUUID: '', syphonApp: '', syphonName: '', syphonRes: 1280, syphonFps: 30,
+  syphonUUID: '', syphonApp: '', syphonName: '', syphonRes: 1280, syphonFps: 30, syphonAlpha: 0,   // syphonAlpha: 0 = opaque, 1 = premultiplied, 2 = straight
   mapping: 0, az: i === 0 ? -24 : i === 1 ? 28 : ((i * 67) % 200) - 100, el: i === 0 ? 40 : i === 1 ? 36 : 28 + (i * 9) % 30, roll: 0, size: i === 0 ? 62 : i === 1 ? 42 : 40,
   aspect: 16 / 9, autoAspect: true,
   ox: [0, 0, 0, 0], oy: [0, 0, 0, 0],           // corner offsets (BL, BR, TR, TL), relative to half the size
@@ -542,7 +543,7 @@ function commitHistory() {
   hist.cur = c; hist.future.length = 0; historyButtons();
 }
 function historyButtons() { if (hist.els.length) { hist.els[0].disabled = !hist.past.length; hist.els[1].disabled = !hist.future.length; } }
-const sourceKey = L => JSON.stringify([L.used, L.srcType, L.deviceId, L.syphonApp, L.syphonName, L.syphonRes, L.syphonFps, L.fileId]);
+const sourceKey = L => JSON.stringify([L.used, L.srcType, L.deviceId, L.syphonApp, L.syphonName, L.syphonRes, L.syphonFps, !!L.syphonAlpha, L.fileId]);
 const serverKey = L => L.syphonApp + '|' + L.syphonName;
 function stepHistory(from, to) {
   if (saveT) flushSave();
@@ -781,6 +782,7 @@ uniform float uAsp[2], uInset[2];
 uniform vec4 uFeath[2];
 uniform float uFGam[2];
 uniform vec2 uFlip[2];
+uniform vec2 uStk[2];   // Syphon with alpha: x = share of the picture in the stacked texture (0 = ordinary texture), y = 1: straight alpha
 
 float wrapPi(float a){ return a-2.*PI*floor((a+PI)/(2.*PI)); }
 
@@ -821,8 +823,14 @@ vec4 layerCol(int i, sampler2D tex, vec3 d){
   t=clamp(t,vec2(ins),vec2(1.-ins));
   vec4 cr=uCrop[i];
   vec2 st=vec2(mix(cr.x,cr.z,t.x), mix(1.-cr.w,1.-cr.y,t.y));
-  vec4 px=texture(tex,st);                         // premultiplied alpha: no dark fringes around transparent areas
-  vec3 c=px.a>0. ? px.rgb/px.a : vec3(0.);
+  vec4 px; float k=uStk[i].x;
+  if(k>0.){                                        // picture at the top, its alpha as grey values at the bottom
+    float e=.5/(float(textureSize(tex,0).y)*k), y=clamp(st.y,e,1.-e);
+    px=texture(tex,vec2(st.x,1.-(1.-y)*k));
+    px.a=clamp((dot(texture(tex,vec2(st.x,y*k)).rgb,vec3(.299,.587,.114))-.016)/.968,0.,1.);   // margin for JPEG noise
+    if(uStk[i].y>.5) px.rgb*=px.a;
+  } else px=texture(tex,st);
+  vec3 c=px.a>0. ? min(px.rgb/px.a,1.) : vec3(0.); // premultiplied alpha: no dark fringes around transparent areas
   a*=px.a;
   if(uExt[i]==1){ a=px.a; }                        // stretch edge pixels: fills the whole dome
   else if(uExt[i]==2){ c=mix(uFill[i],c,a); a=1.; } // fill with edge colour (feather = soft transition)
@@ -937,7 +945,7 @@ function makeGLContext(canvas) {
   if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p));
   g.useProgram(p);
   const names = ['uRes','uView','uEye','uRight','uUp','uFwd','uSeat','uTanH','uFishH','uLens','uBase','uGrid','uMS','uOutBg','uRingK','uFlipY','uBGR','uFloorY','uGridA','uGridE', ...Array.from({ length: MAXL }, (_, i) => 'uTex' + i),
-    'uOn[0]','uOpacity[0]','uFeather[0]','uMode[0]','uBlend[0]','uC[0]','uR[0]','uU[0]','uH[0]','uCrop[0]','uPan[0]','uFlip[0]','uExt[0]','uFill[0]','uAsp[0]','uInset[0]','uFeath[0]','uFGam[0]'];
+    'uOn[0]','uOpacity[0]','uFeather[0]','uMode[0]','uBlend[0]','uC[0]','uR[0]','uU[0]','uH[0]','uCrop[0]','uPan[0]','uFlip[0]','uExt[0]','uFill[0]','uAsp[0]','uInset[0]','uFeath[0]','uFGam[0]','uStk[0]'];
   const u = {};
   names.forEach(n => u[n.replace('[0]', '')] = g.getUniformLocation(p, n));
   for (let k = 0; k < MAXL; k++) g.uniform1i(u['uTex' + k], k);
@@ -1198,7 +1206,7 @@ function ensureSub(i, force) {
   if (force || s.subUUID !== sv.uuid) {
     L.syphonUUID = sv.uuid; L.syphonApp = sv.app; L.syphonName = sv.name;
     s.subUUID = sv.uuid; s.status = Tf('{0} · connecting …', serverLabel(sv));
-    bridgeSend({ cmd: 'subscribe', slot: i, uuid: sv.uuid, maxWidth: L.syphonRes, fps: L.syphonFps === 60 ? 60 : 30 });
+    bridgeSend({ cmd: 'subscribe', slot: i, uuid: sv.uuid, maxWidth: L.syphonRes, fps: L.syphonFps === 60 ? 60 : 30, alpha: L.syphonAlpha ? 1 : 0 });
     refreshStatus();
   }
 }
@@ -1221,15 +1229,18 @@ function renderServers() {
   });
 }
 function outStartMsg(k) { bridgeSend({ cmd: 'out_start', id: OUT_ID[k], name: state.out[k].name }); }
-// Decodes one JPEG at a time and always continues with the newest one (no backlog, no reordering)
+// Decodes one JPEG at a time and always continues with the newest one (no backlog, no reordering).
+// With alpha (first byte | 0x80, then the picture height) the JPEG holds the picture on top and its alpha as grey values
+// at the bottom; bm.picH = height of each of them, undefined for ordinary pictures.
 function decodeFrame(s) {
-  const u8 = s.frame, tok = s.tok;
+  const u8 = s.frame, tok = s.tok, alpha = u8[0] & 0x80;
   s.frame = null; s.decoding = true;
-  createImageBitmap(new Blob([u8.subarray(1)], { type: 'image/jpeg' }), { imageOrientation: 'flipY' }).then(bm => {
+  createImageBitmap(new Blob([u8.subarray(alpha ? 3 : 1)], { type: 'image/jpeg' }), { imageOrientation: 'flipY' }).then(bm => {
     if (tok !== s.tok) { bm.close(); return; }
     if (s.pending) s.pending.close();
+    if (alpha) bm.picH = u8[1] << 8 | u8[2];
     s.pending = bm;
-    if (!s.origW) { s.w = bm.width; s.h = bm.height; }
+    if (!s.origW) { s.w = bm.width; s.h = bm.picH || bm.height; }
   }).catch(() => {}).finally(() => { s.decoding = false; if (s.frame) decodeFrame(s); });
 }
 let bridgeRetry = 0, bridgeWait = 2000;
@@ -1259,7 +1270,7 @@ function bridgeConnect() {
   ws.onerror = () => {};
   ws.onmessage = ev => {
     if (typeof ev.data !== 'string') {
-      const u8 = new Uint8Array(ev.data), s = slots[u8[0]];
+      const u8 = new Uint8Array(ev.data), s = slots[u8[0] & 0x7f];
       if (!s || s.type !== 'syphon') return;
       s.frame = u8; if (!s.decoding) decodeFrame(s);
       return;
@@ -1694,6 +1705,7 @@ function buildLayer(i) {
   serverSels[i] = sySel;
   const syRes = mkSelect(body, 'Transfer', L, 'syphonRes', [[960, '960 px wide'], [1280, '1280 px wide'], [1920, '1920 px wide'], [2560, '2560 px wide'], [0, 'Original']], () => ensureSub(i, true));
   const syFps = mkSelect(body, 'Frame rate', L, 'syphonFps', [[30, '30 fps'], [60, '60 fps']], () => ensureSub(i, true));
+  const syAlpha = mkSelect(body, 'Alpha channel', L, 'syphonAlpha', [[0, 'Off (opaque)'], [1, 'On'], [2, 'On (straight alpha)']], () => ensureSub(i, true));
   const syBtn = mkBtns(body, [['Refresh server list', () => bridgeSend({ cmd: 'list' })]]);
   const syNote = h('div', 'status notice', 'Syphon needs the local bridge (macOS only). This online version cannot use it – download it from GitHub and run start.command.');
   body.append(syNote);
@@ -1741,6 +1753,7 @@ function buildLayer(i) {
     syRow.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
     syRes.row.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
     syFps.row.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
+    syAlpha.row.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
     syBtn.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
     syNote.classList.toggle('hide', L.srcType !== 'syphon' || IS_LOCAL);
     devRow.classList.toggle('hide', L.srcType !== 'camera');
@@ -2334,12 +2347,12 @@ function ensureFbo(f, id, w, h) {
   const dv = new DataView(f.buf.buffer); dv.setUint32(0, id, true); dv.setUint32(4, w, true); dv.setUint32(8, h, true);
 }
 function setLayerUniforms() {
-  const on = [], op = [], fe = [], mo = [], bl = [], cr = [], fl = [], pan = [], ex = [], fill = [], asp = [], ins = [], fv = [], fg = [];
+  const on = [], op = [], fe = [], mo = [], bl = [], cr = [], fl = [], pan = [], ex = [], fill = [], asp = [], ins = [], fv = [], fg = [], stk = [];
   for (let k = 0; k < MAXL; k++) {
     const id = state.order[k], L = id != null ? state.layers[id] : null, G = id != null ? geoms[id] : null;
     if (!L || !G) {
       on.push(0); op.push(0); fe.push(0); mo.push(0); bl.push(0);
-      cr.push(0, 0, 1, 1); fl.push(0, 0); pan.push(0, 0, 1, 1); ex.push(0); fill.push(0, 0, 0); asp.push(1); ins.push(0); fv.push(0, 0, 0, 0); fg.push(1);
+      cr.push(0, 0, 1, 1); fl.push(0, 0); pan.push(0, 0, 1, 1); ex.push(0); fill.push(0, 0, 0); asp.push(1); ins.push(0); fv.push(0, 0, 0, 0); fg.push(1); stk.push(0, 0);
       v3.C.set([0, 0, 1], k * 3); v3.R.set([1, 0, 0], k * 3); v3.Uu.set([0, 1, 0], k * 3);
       mat.set([1, 0, 0, 0, 1, 0, 0, 0, 1], k * 9);
       continue;
@@ -2355,13 +2368,15 @@ function setLayerUniforms() {
     asp.push(L.mapping === 4 ? 1 : L.aspect); ins.push(L.extInset);
     fv.push(...(L.feSplit ? L.fe : [L.feather, L.feather, L.feather, L.feather]));
     fg.push(Math.pow(2, (L.fCurve - 0.5) * 4));
+    const src = slots[id].src;
+    stk.push(src && src.picH ? src.picH / src.height : 0, L.syphonAlpha === 2 ? 1 : 0);
   }
   gl.uniform1iv(U.uExt, ex); gl.uniform3fv(U.uFill, fill); gl.uniform1fv(U.uAsp, asp); gl.uniform1fv(U.uInset, ins); gl.uniform4fv(U.uFeath, fv); gl.uniform1fv(U.uFGam, fg);
   gl.uniform1fv(U.uOn, on); gl.uniform1fv(U.uOpacity, op); gl.uniform1fv(U.uFeather, fe);
   gl.uniform1iv(U.uMode, mo); gl.uniform1iv(U.uBlend, bl);
   gl.uniform3fv(U.uC, v3.C); gl.uniform3fv(U.uR, v3.R); gl.uniform3fv(U.uU, v3.Uu);
   gl.uniformMatrix3fv(U.uH, false, mat);
-  gl.uniform4fv(U.uCrop, cr); gl.uniform4fv(U.uPan, pan); gl.uniform2fv(U.uFlip, fl);
+  gl.uniform4fv(U.uCrop, cr); gl.uniform4fv(U.uPan, pan); gl.uniform2fv(U.uFlip, fl); gl.uniform2fv(U.uStk, stk);
 }
 // One render pass into the currently bound target
 function pass(w, h, o) {
@@ -2581,7 +2596,7 @@ let lastDisp = 0, viewSig = null, viewT = 0;
 // Median of the border pixels of the (cropped) image = “background colour”. Measured when the picture or the crop
 // changes, at most 10× per second; moving pictures fade to the new colour to avoid flicker. Transparent pixels do not count.
 function updateFill(s, src, L, t) {
-  const key = s.ver + '|' + L.crop.join() + '|' + L.extInset;
+  const key = s.ver + '|' + L.crop.join() + '|' + L.extInset + '|' + L.syphonAlpha;
   if (key !== s.fillKey && (!s.fillKey || t - s.fillT > 100)) {
     const first = !s.fillKey || src !== s.video;
     if (measureFill(s, src, L)) { s.fillKey = key; s.fillT = t; if (first) s.fill = [...s.fillGoal]; }
@@ -2590,12 +2605,23 @@ function updateFill(s, src, L, t) {
 }
 function measureFill(s, src, L) {
   try {
-    const w = src.videoWidth || src.naturalWidth || src.width, h = src.videoHeight || src.naturalHeight || src.height;
+    const w = src.videoWidth || src.naturalWidth || src.width, h = src.picH || src.videoHeight || src.naturalHeight || src.height;
     if (!w || !h) return false;
     const cw = L.crop[2] - L.crop[0], ch0 = L.crop[3] - L.crop[1], k = L.extInset;
-    edgeCtx.clearRect(0, 0, 48, 27);
-    edgeCtx.drawImage(src, (L.crop[0] + cw * k) * w, (L.crop[1] + ch0 * k) * h, cw * (1 - 2 * k) * w, ch0 * (1 - 2 * k) * h, 0, 0, 48, 27);
-    const d = edgeCtx.getImageData(0, 0, 48, 27).data, ch = [[], [], []];
+    const flipped = src === s.bitmap, top = L.crop[1] + ch0 * k, hh = ch0 * (1 - 2 * k);   // Syphon pictures are decoded upside down
+    const read = y0 => {
+      edgeCtx.clearRect(0, 0, 48, 27);
+      edgeCtx.drawImage(src, (L.crop[0] + cw * k) * w, y0 + (flipped ? 1 - top - hh : top) * h, cw * (1 - 2 * k) * w, hh * h, 0, 0, 48, 27);
+      return edgeCtx.getImageData(0, 0, 48, 27).data;
+    };
+    const d = read(src.picH ? src.height - h : 0), ch = [[], [], []];
+    if (src.picH) {   // stacked alpha (see decodeFrame)
+      const al = read(0);
+      for (let o = 0; o < d.length; o += 4) {
+        d[o + 3] = al[o + 1];
+        if (L.syphonAlpha !== 2 && al[o + 1]) for (let q = 0; q < 3; q++) d[o + q] = d[o + q] * 255 / al[o + 1];
+      }
+    }
     const take = (x, y) => { const o = (y * 48 + x) * 4; if (d[o + 3] < 128) return; ch[0].push(d[o]); ch[1].push(d[o + 1]); ch[2].push(d[o + 2]); };
     for (let x = 0; x < 48; x++) { take(x, 0); take(x, 26); }
     for (let y = 1; y < 26; y++) { take(0, y); take(47, y); }

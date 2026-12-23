@@ -48,7 +48,7 @@
 
 static id<MTLDevice> gDevice;
 static id<MTLCommandQueue> gQueue;
-static CIContext *gCI;
+static CIContext *gCI, *gCIRaw;   // gCIRaw: without colour management, for pictures with alpha
 static CGColorSpaceRef gSRGB;
 static Class gClientClass, gServerClass;
 static id<SYDirectory> gDirectory;
@@ -75,6 +75,7 @@ static NSMutableDictionary<NSString *, Source *> *gSources;   // by server uuid,
 @property Source *source;
 @property (weak) Conn *conn;
 @property (atomic) BOOL stopped;
+@property BOOL alpha;
 @property int slot, maxWidth;
 @property double minInterval;
 @property double last;
@@ -166,6 +167,26 @@ static void stopSub(Sub *s) {
         [gSources removeObjectForKey:src.uuid];
     });
 }
+// JPEG has no alpha channel: the picture (top) and its alpha as grey values (bottom) are stacked in one JPEG. The gap
+// between them continues the edge pixels and is aligned to JPEG blocks, so neither bleeds into the other.
+// Total height = 2 * pad; the picture starts at the top edge, the alpha ends at the bottom edge, both *outH rows high.
+static CIImage *stackAlpha(id<MTLTexture> tex, int maxWidth, int *outH) {
+    CIImage *img = [CIImage imageWithMTLTexture:tex options:@{ kCIImageColorSpace: NSNull.null }];
+    if (!img) return nil;
+    double tw = tex.width, th = tex.height, k = MIN(1, 8174 / th);   // the stack must fit into a 16384 px texture
+    if (maxWidth > 0) k = MIN(k, maxWidth / tw);
+    int w = MAX(1, (int)lround(tw * k)), h = MAX(1, (int)lround(th * k)), pad = (h + 2 + 15) & ~15;
+    CIImage *rgb = [img imageBySettingAlphaOneInExtent:img.extent];
+    CIVector *a = [CIVector vectorWithX:0 Y:0 Z:0 W:1], *zero = [CIVector vectorWithX:0 Y:0 Z:0 W:0];
+    CIImage *grey = [[img imageByClampingToExtent] imageByApplyingFilter:@"CIColorMatrix" withInputParameters:@{ @"inputRVector": a, @"inputGVector": a, @"inputBVector": a,
+                                                                                    @"inputAVector": zero, @"inputBiasVector": a }];
+    CGAffineTransform t = CGAffineTransformMakeScale(w / tw, h / th);
+    rgb = [[rgb imageByClampingToExtent] imageByApplyingTransform:CGAffineTransformConcat(t, CGAffineTransformMakeTranslation(0, 2 * pad - h))];
+    grey = [grey imageByApplyingTransform:t];
+    *outH = h;
+    return [[rgb imageByCroppingToRect:CGRectMake(0, pad, w, pad)] imageByCompositingOverImage:[grey imageByCroppingToRect:CGRectMake(0, 0, w, pad)]];
+}
+// Binary message: slot (1 byte), JPEG. With alpha: slot | 0x80, picture height (2 bytes, big endian), stacked JPEG.
 static void encodeAndSend(Conn *c, Sub *sub) {
     @autoreleasepool {
         id<MTLTexture> tex = nil;
@@ -176,18 +197,21 @@ static void encodeAndSend(Conn *c, Sub *sub) {
             sub.origW = w; sub.origH = h;
             sendJSON(c, @{ @"type": @"info", @"slot": @(sub.slot), @"w": @(w), @"h": @(h) });
         }
-        CIImage *img = [CIImage imageWithMTLTexture:tex options:@{ kCIImageColorSpace: (__bridge id)gSRGB }];
+        BOOL alpha = sub.alpha;   // may change while this frame is being encoded
+        int ah = 0;
+        CIImage *img = alpha ? stackAlpha(tex, sub.maxWidth, &ah)
+                                 : [CIImage imageWithMTLTexture:tex options:@{ kCIImageColorSpace: (__bridge id)gSRGB }];
         if (!img) return;
-        if (sub.maxWidth > 0 && w > sub.maxWidth) {
+        if (!alpha && sub.maxWidth > 0 && w > sub.maxWidth) {
             CGFloat k = (CGFloat)sub.maxWidth / w;
             img = [img imageByApplyingTransform:CGAffineTransformMakeScale(k, k)];
         }
-        NSData *jpg = [gCI JPEGRepresentationOfImage:img colorSpace:gSRGB
+        NSData *jpg = [(alpha ? gCIRaw : gCI) JPEGRepresentationOfImage:img colorSpace:gSRGB
                                              options:@{ (__bridge id)kCGImageDestinationLossyCompressionQuality: @0.82 }];
         if (!jpg || sub.stopped) return;
-        NSMutableData *msg = [NSMutableData dataWithCapacity:jpg.length + 1];
-        uint8_t slot = (uint8_t)sub.slot;
-        [msg appendBytes:&slot length:1];
+        NSMutableData *msg = [NSMutableData dataWithCapacity:jpg.length + 3];
+        uint8_t head[3] = { (uint8_t)(sub.slot | (alpha ? 0x80 : 0)), (uint8_t)(ah >> 8), (uint8_t)ah };
+        [msg appendBytes:head length:alpha ? 3 : 1];
         [msg appendData:jpg];
         wsSend(c, 2, msg.bytes, msg.length);
     }
@@ -233,7 +257,7 @@ static Source *sourceForUUID(NSString *uuid, NSDictionary *desc) {
     if (!gSources) gSources = [NSMutableDictionary dictionary];
     return gSources[uuid] = src;
 }
-static void subscribe(Conn *c, int slot, NSString *uuid, int maxW, double fps) {
+static void subscribe(Conn *c, int slot, NSString *uuid, int maxW, double fps, BOOL alpha) {
     Sub *sub = c.subs[@(slot)];
     NSDictionary *desc = descriptionForUUID(uuid);
     if (sub && !(desc && [sub.source.uuid isEqual:uuid])) { stopSub(sub); [c.subs removeObjectForKey:@(slot)]; sub = nil; }
@@ -246,7 +270,7 @@ static void subscribe(Conn *c, int slot, NSString *uuid, int maxW, double fps) {
         c.subs[@(slot)] = sub;
         @synchronized (src) { [src.subs addObject:sub]; }
     }
-    sub.maxWidth = maxW; sub.minInterval = 1.0 / MAX(5.0, MIN(fps, 120.0));
+    sub.alpha = alpha; sub.maxWidth = maxW; sub.minInterval = 1.0 / MAX(5.0, MIN(fps, 120.0));
     sub.origW = 0;   // announce the size (again)
     sendJSON(c, @{ @"type": @"subscribed", @"slot": @(slot) });
     requestFrame(sub);   // the current picture, also if the source is standing still
@@ -299,7 +323,7 @@ static void handleText(Conn *c, NSData *d) {
     NSString *cmd = m[@"cmd"];
     dispatch_sync(dispatch_get_main_queue(), ^{   // the Syphon directory and objects are used on the main thread only
         if ([cmd isEqual:@"list"]) broadcastServers(YES);
-        else if ([cmd isEqual:@"subscribe"]) subscribe(c, num(m[@"slot"]) & 7, str(m[@"uuid"]), num(m[@"maxWidth"]), num(m[@"fps"]) ?: 30);
+        else if ([cmd isEqual:@"subscribe"]) subscribe(c, num(m[@"slot"]) & 7, str(m[@"uuid"]), num(m[@"maxWidth"]), num(m[@"fps"]) ?: 30, num(m[@"alpha"]) != 0);
         else if ([cmd isEqual:@"unsubscribe"]) { NSNumber *k = @(num(m[@"slot"]) & 7); Sub *s = c.subs[k]; if (s) { stopSub(s); [c.subs removeObjectForKey:k]; } }
         else if ([cmd isEqual:@"out_start"]) outStart(c, num(m[@"id"]), str(m[@"name"]));
         else if ([cmd isEqual:@"out_stop"]) outStop(c, num(m[@"id"]));
@@ -485,6 +509,7 @@ int main(int argc, const char *argv[]) {
         if (!gDevice) { fprintf(stderr, "No Metal device.\n"); return 1; }
         gQueue = [gDevice newCommandQueue];
         gCI = [CIContext contextWithMTLDevice:gDevice];
+        gCIRaw = [CIContext contextWithMTLDevice:gDevice options:@{ kCIContextWorkingColorSpace: NSNull.null }];
         gSRGB = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         gEncodeQueue = dispatch_queue_create("syphon.encode", DISPATCH_QUEUE_CONCURRENT);
         gConns = [NSMutableArray array];
