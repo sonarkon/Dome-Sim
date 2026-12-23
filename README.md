@@ -77,6 +77,7 @@ You can also open `index.html` directly in Chrome; a local server is more robust
 1. Run `start.command` (first run builds the bridge; needs the Xcode Command Line Tools: `xcode-select --install`).
 2. The bridge needs a **`Syphon.framework`**. It looks next to the binary (`bridge/Syphon.framework`), in `/Library/Frameworks`, in `$SYPHON_FRAMEWORK`, and inside installed apps (Millumin, Resolume, VDMX …). If you have none of those, download the framework from the [Syphon releases](https://github.com/Syphon/Syphon-Framework/releases) and drop `Syphon.framework` into `bridge/`.
 3. In the app choose *Syphon (via bridge)* for a layer and pick the server; enable *Syphon output* to publish the domemaster.
+4. Input and output run at 30 fps by default. For 60 fps set *Frame rate* in the layer's source settings and under *Syphon output*; this costs more CPU and GPU.
 
 Nothing from Syphon is redistributed here. The bridge listens on `127.0.0.1` only.
 

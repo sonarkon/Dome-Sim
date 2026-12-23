@@ -443,7 +443,7 @@ const BLEND_OPTS = [[0, 'Over'], [1, 'Add'], [3, 'Subtract'], [4, 'Multiply'], [
 const defLayer = i => ({
   used: i < 2, locked: false, name: 'Layer ' + LABELS[i],
   on: true, srcType: 'test', deviceId: '', testKind: 0, fileId: '', fileName: '',
-  syphonUUID: '', syphonApp: '', syphonName: '', syphonRes: 1280,
+  syphonUUID: '', syphonApp: '', syphonName: '', syphonRes: 1280, syphonFps: 30,
   mapping: 0, az: i === 0 ? -24 : i === 1 ? 28 : ((i * 67) % 200) - 100, el: i === 0 ? 40 : i === 1 ? 36 : 28 + (i * 9) % 30, roll: 0, size: i === 0 ? 62 : i === 1 ? 42 : 40,
   aspect: 16 / 9, autoAspect: true,
   ox: [0, 0, 0, 0], oy: [0, 0, 0, 0],           // corner offsets (BL, BR, TR, TL), relative to half the size
@@ -542,7 +542,7 @@ function commitHistory() {
   hist.cur = c; hist.future.length = 0; historyButtons();
 }
 function historyButtons() { if (hist.els.length) { hist.els[0].disabled = !hist.past.length; hist.els[1].disabled = !hist.future.length; } }
-const sourceKey = L => JSON.stringify([L.used, L.srcType, L.deviceId, L.syphonApp, L.syphonName, L.syphonRes, L.fileId]);
+const sourceKey = L => JSON.stringify([L.used, L.srcType, L.deviceId, L.syphonApp, L.syphonName, L.syphonRes, L.syphonFps, L.fileId]);
 const serverKey = L => L.syphonApp + '|' + L.syphonName;
 function stepHistory(from, to) {
   if (saveT) flushSave();
@@ -1168,7 +1168,7 @@ function ensureSub(i, force) {
   if (force || s.subUUID !== sv.uuid) {
     L.syphonUUID = sv.uuid; L.syphonApp = sv.app; L.syphonName = sv.name;
     s.subUUID = sv.uuid; s.status = Tf('{0} · connecting …', serverLabel(sv));
-    bridgeSend({ cmd: 'subscribe', slot: i, uuid: sv.uuid, maxWidth: L.syphonRes, fps: 30 });
+    bridgeSend({ cmd: 'subscribe', slot: i, uuid: sv.uuid, maxWidth: L.syphonRes, fps: L.syphonFps === 60 ? 60 : 30 });
     refreshStatus();
   }
 }
@@ -1663,6 +1663,7 @@ function buildLayer(i) {
   });
   serverSels[i] = sySel;
   const syRes = mkSelect(body, 'Transfer', L, 'syphonRes', [[960, '960 px wide'], [1280, '1280 px wide'], [1920, '1920 px wide'], [2560, '2560 px wide'], [0, 'Original']], () => ensureSub(i, true));
+  const syFps = mkSelect(body, 'Frame rate', L, 'syphonFps', [[30, '30 fps'], [60, '60 fps']], () => ensureSub(i, true));
   const syBtn = mkBtns(body, [['Refresh server list', () => bridgeSend({ cmd: 'list' })]]);
   const syNote = h('div', 'status notice', 'Syphon needs the local bridge (macOS only). This online version cannot use it – download it from GitHub and run start.command.');
   body.append(syNote);
@@ -1709,6 +1710,7 @@ function buildLayer(i) {
     tk.row.classList.toggle('hide', L.srcType !== 'test');
     syRow.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
     syRes.row.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
+    syFps.row.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
     syBtn.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
     syNote.classList.toggle('hide', L.srcType !== 'syphon' || IS_LOCAL);
     devRow.classList.toggle('hide', L.srcType !== 'camera');
