@@ -29,6 +29,8 @@ Created by **Sonarkon** · <https://github.com/sonarkon/Dome-Sim>
 - **Grid overlay** with adjustable resolution (45°/30° down to 10°/5°) and optional labels: cell IDs (A1 …) or az/el coordinates. Toggle and strength sit in the toolbar; the grid can also be shown in the domemaster window and the domemaster Syphon output.
 - **Audience position:** eye height, dome rim height (springline offset), seat distance/angle, draggable seat in the outside view.
 - **Tilted domes and front direction:** *Dome tilt* (0–45°, front rim down) for the 3D views; *Rotate content* turns all layers together around the zenith, in the views and in every output.
+- **Scenes:** save the look of all layers (position, mapping, opacity, order …) and crossfade between looks; **blackout** with its own fade time. The sources belong to the layers and stay the same in all scenes.
+- **OSC input** (via the bridge, macOS) for scenes, blackout and layer values, see [OSC](#osc-macos-only).
 - **Sources:** Syphon (via the bridge, macOS), camera / virtual cam, window / screen capture, video files (loop, play/pause, scrub timeline) and still images, built-in test patterns (16:9, 2:1 equirect, 1:1 domemaster).
 - **Projects:** saved automatically, with a list of recent projects to switch between. Save and open them as files (`Cmd/Ctrl+S`, `Cmd/Ctrl+O`), or export one file including all videos and images for another computer.
 - **Outputs:** Syphon servers for the domemaster and/or the current view, plus a separate **domemaster window** for an external monitor.
@@ -80,7 +82,26 @@ You can also open `index.html` directly in Chrome; a local server is more robust
 3. In the app choose *Syphon (via bridge)* for a layer and pick the server; enable *Syphon output* to publish the domemaster.
 4. Input and output run at 30 fps by default. For 60 fps set *Frame rate* in the layer's source settings and under *Syphon output*; this costs more CPU and GPU.
 
-Nothing from Syphon is redistributed here. The bridge listens on `127.0.0.1` only.
+Nothing from Syphon is redistributed here. The bridge listens on `127.0.0.1` only (the OSC port can be opened to the local network, see below).
+
+### OSC (macOS only)
+
+Start the bridge, then choose *From this computer* or *From the network* under *OSC input* and set the UDP port (default 8000). The app shows the address to send to and the last message received. OSC has no password: with *From the network*, everybody in the same network can control the app. The setting belongs to the browser, not to the project.
+
+| Address | Value | Effect |
+|---|---|---|
+| `/scene/3` or `/scene 3` | – / number | start scene 3 |
+| `/scene "Intro"` | text | start a scene by its name |
+| `/scene/next`, `/scene/prev` | – | next / previous scene |
+| `/fade` | 0 – 20 | scene fade in seconds |
+| `/blackout` | 1 / 0, or none | on / off, or toggle |
+| `/rotate` | degrees | turn all layers around the zenith |
+| `/layer/2/opacity` | 0 – 1 | opacity |
+| `/layer/2/azimuth`, `…/elevation`, `…/roll`, `…/size` | degrees | placement |
+| `/layer/2/on` | 1 / 0 | show / hide |
+| `/layer/2/play`, `/layer/2/restart` | 1 / 0, – | videos: play / pause, start from the beginning |
+
+Layers are addressed by number (1 = A) or letter (`/layer/B/opacity`). Scene and restart commands ignore the value 0, which many controllers send when a button is released.
 
 > **Downloaded the ZIP instead of cloning?** macOS may block the double-click (“unidentified developer”). Run once: `xattr -dr com.apple.quarantine .` in the project folder, or right-click → Open.
 
@@ -142,5 +163,6 @@ HOPE Dome Sim is free and open source. If it helps your work, you can support it
 - Videos und Bilder lassen sich auf die Seite ziehen und bleiben nach dem Neuladen erhalten (bis 500 MB, nur lokal im Browser). Rückgängig mit `Cmd/Strg+Z`, Standbild über *Domemaster als PNG speichern*.
 - **Projekte** werden automatisch im Browser gespeichert und stehen unter *Zuletzt verwendet*. `Cmd/Strg+S` speichert eine Projektdatei (ohne Medien), `Cmd/Strg+O` öffnet sie. *Export mit Medien* packt alles samt Videos und Bildern in eine Datei für einen anderen Rechner (bis 4 GB).
 - **Geneigte Kuppeln:** *Kuppelneigung* (0–45°, vorderer Rand unten) für die 3D-Ansichten; *Inhalt drehen* dreht alle Layer gemeinsam um den Zenit, auch in den Ausgaben.
+- **Szenen und OSC:** Stände aller Layer als Szenen sichern und überblenden, dazu Blackout. Über die Brücke auch per OSC steuerbar (`/scene/3`, `/blackout 1`, `/layer/2/opacity 0.5`), alle Befehle stehen oben unter [OSC](#osc-macos-only).
 - **Transparenz:** Der Alphakanal von Bildern (PNG, WebP) und WebM-Videos wird berücksichtigt, z. B. für Logos und Masken. Für Syphon-Quellen in den Quellen-Einstellungen des Layers *Alphakanal* einschalten (*Straight Alpha*, falls halbtransparente Stellen zu hell sind).
 - Die Oberfläche ist zweisprachig (Standard Englisch, DE/EN-Umschalter oben links).

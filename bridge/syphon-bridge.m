@@ -4,10 +4,12 @@
 // Connects Syphon (macOS) with the HOPE Dome Sim running in the browser:
 //   • Syphon server  →  browser   (JPEG frames over WebSocket, slots 0–7)
 //   • browser        →  Syphon    (raw BGRA frames over WebSocket, published as Syphon servers)
+//   • OSC (UDP)      →  browser   (the packets as they are, only when switched on in the app)
 //   • also serves index.html (http://localhost:8766)
 //
 // Syphon.framework is loaded at runtime (e.g. from an installed app such as Millumin);
-// nothing is bundled. Binds to 127.0.0.1 only and accepts only localhost origins.
+// nothing is bundled. Binds to 127.0.0.1 only and accepts only localhost origins. (Exception: the OSC port listens to the
+// local network if the user chooses so.)
 // Syphon is © the Syphon contributors, BSD 2-clause licence: https://github.com/Syphon/Syphon-Framework
 //
 // Build:  ./build.sh      Run:  ./syphon-bridge [--port 8766] [--root ..] [--framework /path/Syphon.framework]
@@ -21,6 +23,10 @@
 #import <netinet/in.h>
 #import <netinet/tcp.h>
 #import <arpa/inet.h>
+#import <ifaddrs.h>
+#import <net/if.h>
+#import <stdatomic.h>
+#import <fcntl.h>
 #import <unistd.h>
 #import <pthread.h>
 
@@ -84,7 +90,11 @@ static NSMutableDictionary<NSString *, Source *> *gSources;   // by server uuid,
 @end
 @implementation Sub @end
 
-@interface Conn : NSObject
+@class OscPort;
+@interface Conn : NSObject {
+@public atomic_int oscPending;   // OSC packets waiting to be sent
+}
+@property OscPort *osc;
 @property int fd;
 @property (atomic) BOOL alive;
 @property NSLock *sendLock;
@@ -314,6 +324,72 @@ static void outFrame(Conn *c, const uint8_t *data, size_t len) {
     }
 }
 
+/* ───── OSC → Browser ─────
+   One UDP socket per port, shared by all browser tabs that use it. The packets are not interpreted here: they are
+   passed on as binary messages (first byte 0x7F, then the packet) and decoded by the page. Main thread only. */
+@interface OscPort : NSObject
+@property int port;
+@property BOOL net;
+@property dispatch_source_t source;
+@property dispatch_semaphore_t closed;
+@property NSMutableArray<Conn *> *conns;   // guarded by @synchronized(conns)
+@end
+@implementation OscPort @end
+static NSMutableArray<OscPort *> *gOsc;
+static dispatch_queue_t gOscQueue;
+
+static NSArray *localAddresses(void) {
+    NSMutableArray *l = [NSMutableArray array]; struct ifaddrs *ifs = NULL;
+    if (getifaddrs(&ifs) != 0) return l;
+    for (struct ifaddrs *i = ifs; i; i = i->ifa_next) {
+        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !(i->ifa_flags & IFF_UP) || (i->ifa_flags & IFF_LOOPBACK)) continue;
+        char b[INET_ADDRSTRLEN]; if (inet_ntop(AF_INET, &((struct sockaddr_in *)i->ifa_addr)->sin_addr, b, sizeof b)) [l addObject:@(b)];
+    }
+    freeifaddrs(ifs); return l;
+}
+static void oscStop(Conn *c) {
+    OscPort *o = c.osc; if (!o) return;
+    c.osc = nil;
+    @synchronized (o.conns) { [o.conns removeObject:c]; if (o.conns.count) return; }
+    [gOsc removeObject:o];
+    dispatch_source_cancel(o.source);
+    dispatch_semaphore_wait(o.closed, DISPATCH_TIME_FOREVER);   // the port must be free before it is opened again
+}
+static void oscStart(Conn *c, int port, BOOL net) {
+    oscStop(c);
+    OscPort *o = nil;
+    for (OscPort *x in gOsc) if (x.port == port && x.net == net) o = x;
+    if (!o) {
+        int fd = port >= 1024 && port <= 65535 ? socket(AF_INET, SOCK_DGRAM, 0) : -1;
+        struct sockaddr_in a = { .sin_len = sizeof a, .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(net ? INADDR_ANY : INADDR_LOOPBACK) };
+        if (fd < 0 || bind(fd, (struct sockaddr *)&a, sizeof a) != 0) {
+            if (fd >= 0) close(fd);
+            sendJSON(c, @{ @"type": @"osc", @"active": @NO, @"port": @(port) }); return;
+        }
+        fcntl(fd, F_SETFL, O_NONBLOCK);
+        o = [OscPort new]; o.port = port; o.net = net; o.conns = [NSMutableArray array]; o.closed = dispatch_semaphore_create(0);
+        dispatch_source_t src = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, fd, 0, gOscQueue);
+        NSMutableArray<Conn *> *conns = o.conns; dispatch_semaphore_t closed = o.closed;
+        dispatch_source_set_event_handler(src, ^{
+            uint8_t b[8194]; b[0] = 0x7F; ssize_t n;
+            while ((n = recv(fd, b + 1, sizeof b - 1, 0)) >= 0) {
+                if (n < 4 || n > 8192) continue;
+                NSData *d = [NSData dataWithBytes:b length:n + 1];
+                NSArray *cs; @synchronized (conns) { cs = [conns copy]; }
+                for (Conn *x in cs) {
+                    if (atomic_fetch_add(&x->oscPending, 1) >= 2000) { atomic_fetch_sub(&x->oscPending, 1); continue; }   // the browser does not read
+                    dispatch_async(x.textQueue, ^{ wsSend(x, 2, d.bytes, d.length); atomic_fetch_sub(&x->oscPending, 1); });
+                }
+            }
+        });
+        dispatch_source_set_cancel_handler(src, ^{ close(fd); dispatch_semaphore_signal(closed); });
+        o.source = src; [gOsc addObject:o]; dispatch_resume(src);
+    }
+    @synchronized (o.conns) { [o.conns addObject:c]; }
+    c.osc = o;
+    sendJSON(c, @{ @"type": @"osc", @"active": @YES, @"port": @(port), @"addresses": net ? localAddresses() : @[@"127.0.0.1"] });
+}
+
 /* ───── WebSocket / HTTP ───── */
 static NSString *str(id v) { return [v isKindOfClass:NSString.class] ? v : @""; }
 static int num(id v) { return [v isKindOfClass:NSNumber.class] ? [v intValue] : 0; }
@@ -327,6 +403,8 @@ static void handleText(Conn *c, NSData *d) {
         else if ([cmd isEqual:@"unsubscribe"]) { NSNumber *k = @(num(m[@"slot"]) & 7); Sub *s = c.subs[k]; if (s) { stopSub(s); [c.subs removeObjectForKey:k]; } }
         else if ([cmd isEqual:@"out_start"]) outStart(c, num(m[@"id"]), str(m[@"name"]));
         else if ([cmd isEqual:@"out_stop"]) outStop(c, num(m[@"id"]));
+        else if ([cmd isEqual:@"osc_start"]) oscStart(c, num(m[@"port"]), num(m[@"net"]) != 0);
+        else if ([cmd isEqual:@"osc_stop"]) oscStop(c);
     });
 }
 static NSString *mimeFor(NSString *p) {
@@ -448,6 +526,7 @@ static void *connThread(void *arg) {
             [c.subs removeAllObjects];
             for (id<SYServer> o in c.outs.allValues) [o stop];
             [c.outs removeAllObjects];
+            oscStop(c);
         });
         shutdown(fd, SHUT_RDWR);   // releases a send that is still blocked …
         [c.sendLock lock]; close(fd); [c.sendLock unlock];   // … and no other thread may write to a closed (reused) descriptor
@@ -513,6 +592,7 @@ int main(int argc, const char *argv[]) {
         gSRGB = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         gEncodeQueue = dispatch_queue_create("syphon.encode", DISPATCH_QUEUE_CONCURRENT);
         gConns = [NSMutableArray array];
+        gOsc = [NSMutableArray array]; gOscQueue = dispatch_queue_create("osc", DISPATCH_QUEUE_SERIAL);
         gDirectory = [(Class<SYDirectoryClass>)NSClassFromString(@"SyphonServerDirectory") sharedDirectory];
 
         int srv = socket(AF_INET, SOCK_STREAM, 0);
