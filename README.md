@@ -4,7 +4,9 @@
 
 Created by **Sonarkon** · <https://github.com/sonarkon/Dome-Sim>
 
-🔗 **[Try it online](https://sonarkon.github.io/Dome-Sim/)** – runs in the browser, no install (Syphon in/out is available only in the local macOS version, see [Quick start](#quick-start)).
+🔗 **[Try it online](https://sonarkon.github.io/Dome-Sim/)** – runs in the browser, no install, but without Syphon and OSC.
+
+🖥 **[Download the Mac app](https://github.com/sonarkon/Dome-Sim/releases/latest)** – the same simulator with Syphon and OSC built in, see [Mac app](#mac-app).
 
 *Deutsche Kurzfassung weiter unten.*
 
@@ -30,8 +32,8 @@ Created by **Sonarkon** · <https://github.com/sonarkon/Dome-Sim>
 - **Audience position:** eye height, dome rim height (springline offset), seat distance/angle, draggable seat in the outside view.
 - **Tilted domes and front direction:** *Dome tilt* (0–45°, front rim down) for the 3D views; *Rotate content* turns all layers together around the zenith, in the views and in every output.
 - **Scenes:** save the look of all layers (position, mapping, opacity, order …) and crossfade between looks; **blackout** with its own fade time. The sources belong to the layers and stay the same in all scenes.
-- **OSC input** (via the bridge, macOS) for scenes, blackout and layer values, see [OSC](#osc-macos-only).
-- **Sources:** Syphon (via the bridge, macOS), camera / virtual cam, window / screen capture, video files (loop, play/pause, scrub timeline) and still images, built-in test patterns (16:9, 2:1 equirect, 1:1 domemaster).
+- **OSC input** (Mac app or bridge, macOS) for scenes, blackout and layer values, see [OSC](#osc-macos-only).
+- **Sources:** Syphon (Mac app or bridge, macOS), camera / virtual cam, window / screen capture, video files (loop, play/pause, scrub timeline) and still images, built-in test patterns (16:9, 2:1 equirect, 1:1 domemaster).
 - **Projects:** saved automatically, with a list of recent projects to switch between. Save and open them as files (`Cmd/Ctrl+S`, `Cmd/Ctrl+O`), or export one file including all videos and images for another computer.
 - **Outputs:** Syphon servers for the domemaster and/or the current view, plus a separate **domemaster window** for an external monitor.
 - **Show mode:** throttles only the local preview so outputs get more GPU.
@@ -44,19 +46,34 @@ Domemaster orientation follows the [IMERSA guidelines](https://imersa.org/guidel
 | Part | Platform |
 |---|---|
 | **Simulator** (`index.html`) | Any current browser with WebGL2 (Chrome, Edge, Safari, Firefox) on **macOS, Windows and Linux**. |
+| **Mac app** (`mac/`) | **macOS 13 or newer**, Apple silicon. Nothing else to install. |
 | **Syphon bridge** (`bridge/`) | **macOS only** (Syphon exists only there). Needs the Xcode Command Line Tools and a `Syphon.framework`. |
 
-Without the bridge everything except Syphon in/out works on every platform: camera / virtual cam (e.g. OBS Virtual Camera, also useful with Spout on Windows), window / screen capture, video files and the domemaster window.
+Without the Mac app or the bridge, everything except Syphon and OSC works on every platform: camera / virtual cam (e.g. OBS Virtual Camera, also useful with Spout on Windows), window / screen capture, video files and the domemaster window.
 
 ## Built with
 
-No frameworks, no npm, no build step – the whole project is plain files you can read and edit.
+The simulator has no frameworks, no npm and no build step – it is plain files you can read and edit. Only the Mac app is built, around the same `index.html`.
 
 | Part | Language | What it uses |
 |---|---|---|
 | **Simulator** – `index.html` (single file: HTML + CSS + JavaScript) | JavaScript (ES2020), GLSL ES 3.00 | Browser APIs only: **WebGL2** (dome raycasting, layers, blending and warping run in a fragment shader), Canvas 2D (overlays, test patterns), `getUserMedia` / `getDisplayMedia` (camera, window / screen), `WebSocket` (bridge), `localStorage` / IndexedDB (state, media files). No third-party libraries. |
 | **Syphon bridge** – `bridge/syphon-bridge.m` | Objective-C (macOS) | Apple system frameworks (Foundation, Metal, CoreImage, ImageIO, CommonCrypto) plus **Syphon.framework**, loaded at runtime. Its small HTTP/WebSocket server is hand-written on BSD sockets – no extra dependencies. Compiled with `clang` from the Xcode Command Line Tools (`bridge/build.sh`). |
+| **Mac app** – `mac/` | JavaScript, Objective-C++ | **Electron** (the engine of Chrome) and a small native module with the Metal part of Syphon. Pictures go from Syphon to the page and back without leaving the GPU. |
 | **Launchers** – `start.command`, `start.sh`, `start.bat` | Bash / batch | `python3 -m http.server` serves the folder when the bridge is not used – Python 3 is the only runtime dependency, and only for this static server. |
+
+## Mac app
+
+1. Download the ZIP from the [releases](https://github.com/sonarkon/Dome-Sim/releases/latest), open it and move *HOPE Dome Sim* to your Applications folder.
+2. The app is not notarized by Apple (that needs a paid developer account), so macOS blocks the first start. Try to open it once, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. This is needed only once per version.
+
+Compared with the browser version plus bridge:
+
+- Syphon and OSC are built in: no bridge, no Command Line Tools, no `Syphon.framework`.
+- Syphon pictures stay on the GPU: full source resolution, exact colors and alpha, larger outputs (domemaster up to 4096 × 4096, view up to 3840 × 2160). On an M3, a 1080p source and a 4096 × 4096 domemaster run at 60 fps; a 4096 × 4096 source and output at the same time reach about 30 fps.
+- The app has its own project list. To take over projects from the browser, save them there as a file and open the file in the app.
+
+**Build it yourself:** `mac/build.sh dist` (needs [Node.js](https://nodejs.org) 22.12 or newer and the Xcode Command Line Tools; downloads Electron and the Syphon source code). `mac/build.sh dist x64` builds for Intel Macs, which has not been tested.
 
 ## Quick start
 
@@ -75,18 +92,20 @@ Then start it with one double-click (or from the terminal):
 
 You can also open `index.html` directly in Chrome; a local server is more robust (e.g. for Safari and camera permissions).
 
-### Syphon (macOS only)
+### Syphon with the bridge (macOS only)
+
+Not needed for the [Mac app](#mac-app).
 
 1. Run `start.command` (first run builds the bridge; needs the Xcode Command Line Tools: `xcode-select --install`).
 2. The bridge needs a **`Syphon.framework`**. It looks next to the binary (`bridge/Syphon.framework`), in `/Library/Frameworks`, in `$SYPHON_FRAMEWORK`, and inside installed apps (Millumin, Resolume, VDMX …). If you have none of those, download the framework from the [Syphon releases](https://github.com/Syphon/Syphon-Framework/releases) and drop `Syphon.framework` into `bridge/`.
 3. In the app choose *Syphon (via bridge)* for a layer and pick the server; enable *Syphon output* to publish the domemaster.
 4. Input and output run at 30 fps by default. For 60 fps set *Frame rate* in the layer's source settings and under *Syphon output*; this costs more CPU and GPU.
 
-Nothing from Syphon is redistributed here. The bridge listens on `127.0.0.1` only (the OSC port can be opened to the local network, see below).
+The bridge listens on `127.0.0.1` only (the OSC port can be opened to the local network, see below).
 
 ### OSC (macOS only)
 
-Start the bridge, then choose *From this computer* or *From the network* under *OSC input* and set the UDP port (default 8000). The app shows the address to send to and the last message received. OSC has no password: with *From the network*, everybody in the same network can control the app. The setting belongs to the browser, not to the project.
+Use the Mac app or start the bridge, then choose *From this computer* or *From the network* under *OSC input* and set the UDP port (default 8000). The app shows the address to send to and the last message received. OSC has no password: with *From the network*, everybody in the same network can control the app. The setting is stored on this computer, not in the project.
 
 | Address | Value | Effect |
 |---|---|---|
@@ -139,7 +158,8 @@ Layers are addressed by number (1 = A) or letter (`/layer/B/opacity`). Scene and
 ## Credits & licenses
 
 - **HOPE Dome Sim** – © 2026 Sonarkon · <https://github.com/sonarkon/Dome-Sim> · [MIT License](LICENSE)
-- **Syphon** – © the Syphon contributors, BSD 2-clause. <https://github.com/Syphon/Syphon-Framework> · <https://syphon.github.io/>
+- **Syphon** – © the Syphon contributors, BSD-style license. The Mac app contains parts of it; the license text is inside the app. <https://github.com/Syphon/Syphon-Framework> · <https://syphon.github.io/>
+- **Electron** (Mac app) – MIT License, contains Chromium; its licenses are inside the app. <https://www.electronjs.org>
 - Domemaster conventions: [IMERSA guidelines](https://imersa.org/guidelines).
 
 ## Support
@@ -155,14 +175,15 @@ HOPE Dome Sim is free and open source. If it helps your work, you can support it
 **HOPE Dome Sim** ist ein Kuppelprojektions-Simulator im Browser von **Sonarkon**: 2D-Inhalte, Panoramen und vorgerendertes Fulldome-Material auf der Kuppel ansehen, von jedem Sitzplatz prüfen und den Domemaster per Syphon weitergeben – oder direkt auf einen externen Monitor ausgeben.
 
 - ☕ **Unterstützen:** <https://ko-fi.com/sonarkon>
-- 🔗 **Online ausprobieren:** <https://sonarkon.github.io/Dome-Sim/> (ohne Syphon; das gibt es nur lokal unter macOS).
+- 🔗 **Online ausprobieren:** <https://sonarkon.github.io/Dome-Sim/> (ohne Syphon und OSC).
+- 🖥 **[Mac-App laden](https://github.com/sonarkon/Dome-Sim/releases/latest)** (ab macOS 13, Apple-Chip): derselbe Simulator mit eingebautem Syphon und OSC, ohne Brücke. Syphon-Bilder bleiben auf der Grafikkarte, der Domemaster geht bis 4096 × 4096. Die App ist nicht von Apple beglaubigt: einmal öffnen, dann unter **Systemeinstellungen → Datenschutz & Sicherheit** auf **Dennoch öffnen** klicken. Projekte aus dem Browser dort als Datei speichern und in der App öffnen.
 - Der **Simulator** läuft in jedem aktuellen Browser auf **macOS, Windows und Linux**.
-- Die **Syphon-Brücke** (`bridge/`) gibt es nur für **macOS**. Ohne Brücke funktionieren Kamera/Virtual Cam, Fenster-Aufnahme, Videodatei und das Domemaster-Fenster überall.
+- Die **Syphon-Brücke** (`bridge/`) bringt Syphon und OSC unter **macOS** in die Browser-Version. Ohne sie funktionieren Kamera/Virtual Cam, Fenster-Aufnahme, Videodatei und das Domemaster-Fenster überall.
 - Start mit Syphon: `./bridge/start.command`, ohne Syphon: `python3 -m http.server 8765`.
 - **Technik:** der Simulator ist reines HTML/CSS/JavaScript mit WebGL2 (keine Bibliotheken, kein Build); die Brücke ist Objective-C mit Syphon.framework; Python 3 wird nur als einfacher lokaler Webserver verwendet.
 - Videos und Bilder lassen sich auf die Seite ziehen und bleiben nach dem Neuladen erhalten (bis 500 MB, nur lokal im Browser). Rückgängig mit `Cmd/Strg+Z`, Standbild über *Domemaster als PNG speichern*.
 - **Projekte** werden automatisch im Browser gespeichert und stehen unter *Zuletzt verwendet*. `Cmd/Strg+S` speichert eine Projektdatei (ohne Medien), `Cmd/Strg+O` öffnet sie. *Export mit Medien* packt alles samt Videos und Bildern in eine Datei für einen anderen Rechner (bis 4 GB).
 - **Geneigte Kuppeln:** *Kuppelneigung* (0–45°, vorderer Rand unten) für die 3D-Ansichten; *Inhalt drehen* dreht alle Layer gemeinsam um den Zenit, auch in den Ausgaben.
-- **Szenen und OSC:** Stände aller Layer als Szenen sichern und überblenden, dazu Blackout. Über die Brücke auch per OSC steuerbar (`/scene/3`, `/blackout 1`, `/layer/2/opacity 0.5`), alle Befehle stehen oben unter [OSC](#osc-macos-only).
+- **Szenen und OSC:** Stände aller Layer als Szenen sichern und überblenden, dazu Blackout. In der Mac-App oder über die Brücke auch per OSC steuerbar (`/scene/3`, `/blackout 1`, `/layer/2/opacity 0.5`), alle Befehle stehen oben unter [OSC](#osc-macos-only).
 - **Transparenz:** Der Alphakanal von Bildern (PNG, WebP) und WebM-Videos wird berücksichtigt, z. B. für Logos und Masken. Für Syphon-Quellen in den Quellen-Einstellungen des Layers *Alphakanal* einschalten (*Straight Alpha*, falls halbtransparente Stellen zu hell sind).
 - Die Oberfläche ist zweisprachig (Standard Englisch, DE/EN-Umschalter oben links).

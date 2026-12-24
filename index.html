@@ -257,7 +257,9 @@ document.documentElement.lang = LANG;
 const IS_MAC = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');
 // IS_LOCAL: running from localhost / a file – the only situation where the Syphon bridge can be used.
 // On a hosted page (e.g. GitHub Pages) Syphon is unavailable; ?hosted=1 forces that mode for previews.
-const IS_LOCAL = URLQ.get('hosted') === '1' ? false
+// NATIVE: running as the macOS app (see mac/), where Syphon and OSC are built in and pictures stay on the GPU
+const NATIVE = window.domeNative || null;
+const IS_LOCAL = NATIVE ? true : URLQ.get('hosted') === '1' ? false
   : (/^(localhost|127\.0\.0\.1|\[::1\]|::1)$/.test(location.hostname) || location.protocol === 'file:');
 // UI texts: the strings in this file are English; DE maps them to German (used when the language is "de").
 const DE = {
@@ -272,7 +274,7 @@ const DE = {
   'Listening: {0}, port {1}': 'Empfang: {0}, Port {1}', 'Port {0} cannot be used (taken by another program?)': 'Port {0} ist nicht nutzbar (von einem anderen Programm belegt?)',
   'unknown or not possible': 'unbekannt oder nicht möglich',
   '/scene/3 · /scene/next · /blackout 1 · /fade 2 · /rotate 90 · /layer/2/opacity 0.5 – complete list in the README': '/scene/3 · /scene/next · /blackout 1 · /fade 2 · /rotate 90 · /layer/2/opacity 0.5 – vollständige Liste in der README',
-  'OSC needs the local bridge (macOS only). This online version cannot use it.': 'OSC braucht die lokale Brücke (nur macOS). Diese Online-Version kann es nicht nutzen.',
+  'OSC needs macOS and either the Mac app or the local bridge (start.command). Both are on GitHub.': 'OSC braucht macOS und entweder die Mac-App oder die lokale Brücke (start.command). Beides gibt es auf GitHub.',
   'Scenes': 'Szenen', 'Scene {0}': 'Szene {0}', 'Save look as scene': 'Als Szene sichern', 'Blackout': 'Blackout', 'BLACKOUT · B': 'BLACKOUT · B',
   'Set up the layers, then save the look as a scene.': 'Layer einrichten und den Stand als Szene sichern.',
   'Start this scene': 'Szene starten', 'changed': 'geändert', 'active': 'aktiv', 'Rename': 'Umbenennen', 'Move up': 'Nach oben',
@@ -388,7 +390,7 @@ const DE = {
   // Templates with placeholders
   'Camera error: {0}': 'Kamera-Fehler: {0}',
   'Window capture failed: {0}{1}. Try again with “Choose window / screen”.': 'Fenster-Aufnahme fehlgeschlagen: {0}{1}. Mit „Fenster / Bildschirm wählen“ erneut versuchen.',
-  'Bridge connected · {0} Syphon servers found': 'Brücke verbunden · {0} Syphon-Server gefunden',
+  'Bridge connected · {0} Syphon servers found': 'Brücke verbunden · {0} Syphon-Server gefunden', '{0} Syphon servers found': '{0} Syphon-Server gefunden',
   'Running as Syphon server: {0}': 'Läuft als Syphon-Server: {0}',
   'Server “{0}” not found': 'Server „{0}“ nicht gefunden',
   '{0} · connecting …': '{0} · verbinde …',
@@ -411,8 +413,8 @@ const DE = {
   'Language': 'Sprache', 'Project name': 'Projektname',
   'Syphon (offline only)': 'Syphon (nur offline)',
   'Syphon is only available offline – run the sim locally (start.command, macOS).': 'Syphon ist nur offline verfügbar – den Sim lokal starten (start.command, macOS).',
-  'Syphon needs the local bridge (macOS only). This online version cannot use it – download it from GitHub and run start.command.':
-    'Syphon braucht die lokale Brücke (nur macOS). Diese Online-Version kann sie nicht nutzen – von GitHub laden und start.command ausführen.',
+  'Syphon needs macOS and either the Mac app or the local bridge (start.command). Both are on GitHub.':
+    'Syphon braucht macOS und entweder die Mac-App oder die lokale Brücke (start.command). Beides gibt es auf GitHub.',
   'Syphon input/output is only available in the local version (macOS).': 'Syphon-Ein-/Ausgabe ist nur in der lokalen Version verfügbar (macOS).',
   'AVAILABLE OFFLINE ONLY': 'NUR OFFLINE VERFÜGBAR', 'Run locally (macOS): start.command': 'Lokal starten (macOS): start.command',
   'Bridge not running': 'Brücke nicht gestartet', 'run start.command': 'start.command ausführen', 'Waiting for a Syphon server …': 'Warte auf Syphon-Server …',
@@ -521,6 +523,7 @@ if (state.win.fps === 30 && state.win.max === 2048) { state.win.fps = 60; state.
 if (state.out.master.name === 'Dome Sim Domemaster') state.out.master.name = 'HOPE Dome Sim Domemaster';
 if (state.out.view.name === 'Dome Sim Ansicht') state.out.view.name = 'HOPE Dome Sim Ansicht';
 function sanitizeOrder() {
+  if (!NATIVE) { const o = state.out; o.master.size = Math.min(o.master.size, 2048); o.view.size = Math.min(o.view.size, 1920); }   // larger outputs: macOS app only
   const seen = new Set(), o = [];
   (state.order || []).forEach(id => { if (Number.isInteger(id) && state.layers[id] && state.layers[id].used && !seen.has(id)) { seen.add(id); o.push(id); } });
   state.layers.forEach((L, i) => { if (L.used && !seen.has(i)) { seen.add(i); o.push(i); } });
@@ -825,6 +828,7 @@ uniform float uFGam[2];
 uniform vec2 uFlip[2];
 uniform float uLevel;           // 0 = blackout, 1 = normal
 uniform vec2 uStk[2];   // Syphon with alpha: x = share of the picture in the stacked texture (0 = ordinary texture), y = 1: straight alpha
+                        // macOS app: x = -1, y = alpha channel (0 = ignore, 1 = premultiplied, 2 = straight)
 
 vec3 toDome(vec3 p){ return vec3(p.x, p.y*uTilt.x-p.z*uTilt.y, p.z*uTilt.x+p.y*uTilt.y); }
 float wrapPi(float a){ return a-2.*PI*floor((a+PI)/(2.*PI)); }
@@ -872,7 +876,10 @@ vec4 layerCol(int i, sampler2D tex, vec3 d){
     px=texture(tex,vec2(st.x,1.-(1.-y)*k));
     px.a=clamp((dot(texture(tex,vec2(st.x,y*k)).rgb,vec3(.299,.587,.114))-.016)/.968,0.,1.);   // margin for JPEG noise
     if(uStk[i].y>.5) px.rgb*=px.a;
-  } else px=texture(tex,st);
+  } else {
+    px=texture(tex,st);
+    if(k<0.){ if(uStk[i].y<.5) px.a=1.; else if(uStk[i].y>1.5) px.rgb*=px.a; }   // Syphon frame as it is (macOS app)
+  }
   vec3 c=px.a>0. ? min(px.rgb/px.a,1.) : vec3(0.); // premultiplied alpha: no dark fringes around transparent areas
   a*=px.a;
   if(uExt[i]==1){ a=px.a; }                        // stretch edge pixels: fills the whole dome
@@ -948,12 +955,13 @@ void main(){
   vec4 l0=layerCol(0,uTex0,d), l1=layerCol(1,uTex1,d);
   vec3 acc=blendL(blendL(vec3(0.),l0,uBlend[0]),l1,uBlend[1]);
   acc*=uLevel;
-  vec2 g=gridLines(d);
+  vec2 g=uGrid>0. ? gridLines(d) : vec2(0.);
   vec3 dome=vec3(uBase)+acc*(1.-uBase);
   dome=mix(dome,vec3(.72,.82,1.),g.x*uGrid);
   dome=mix(dome,vec3(1.,.55,.2),g.y*uGrid);
   if(uView!=2) dome+=vec3(.35,.38,.45)*(1.-smoothstep(0.,.012,d.y));
   dome+=vec3(.4)*ring;
+  if(uView==2){ dome=mix(vec3(uOutBg),dome,mask); outc=vec4(uBGR>.5?dome.bgr:dome,1.); return; }
   // Floor
   float rr=length(Pg.xz*vec2(1.,1./uTilt.x));
   vec3 fl=vec3(.018,.019,.024)+vec3(.05)*(1.-smoothstep(0.,.012,abs(rr-1.)));
@@ -972,6 +980,7 @@ void main(){
 /* ───────────── WebGL ───────────── */
 const glc = document.getElementById('gl'), ov = document.getElementById('ov'), octx = ov.getContext('2d');
 const GL_OPTS = { antialias: false, powerPreference: 'high-performance' };
+const isFrame = src => !!NATIVE && src instanceof VideoFrame;   // Syphon frame of the macOS app, first row = bottom of the picture
 let gl = glc.getContext('webgl2', GL_OPTS);
 let U = {}, prog;
 const FSS = FS
@@ -1038,7 +1047,7 @@ const slots = Array.from({ length: MAXL }, (_, i) => {
   document.body.appendChild(video);
   const s = { i, type: 'test', canvas, ctx: canvas.getContext('2d'), video, stream: null, url: null, w: 1280, h: 720, status: T('Test pattern'),
               tex: null, label: LABELS[i], color: COLORS[i],
-              bitmap: null, pending: null, origW: 0, origH: 0, subUUID: '',
+              bitmap: null, pending: null, waiting: null, origW: 0, origH: 0, subUUID: '',
               src: null, ver: 0,         // current drawable and its content version (textures are uploaded only when ver changes)
               tok: 0,                    // changes with every source switch; late async results of an old source are dropped
               testT: 0, testKey: -1, phKey: null, vfT: 0, vfTime: -1, pollT: 0,
@@ -1064,6 +1073,7 @@ function stopSlot(s) {
   s.testKey = -1; s.phKey = null; s.fillKey = ''; s.vfTime = -1;
   if (s.bitmap) { s.bitmap.close(); s.bitmap = null; }
   if (s.pending) { s.pending.close(); s.pending = null; }
+  if (s.waiting) { s.waiting.close(); s.waiting = null; }
   s.subUUID = ''; s.origW = 0; s.origH = 0;
   if (s.stream) { s.stream.getTracks().forEach(t => { t.onended = null; t.stop(); }); s.stream = null; }
   s.video.pause(); s.video.srcObject = null;
@@ -1225,11 +1235,24 @@ function restoreSource(i) {
 /* ───── Syphon bridge (WebSocket to ./bridge/syphon-bridge) ───── */
 const bridge = { ws: null, ok: false, servers: [], out: { master: false, view: false }, statusEl: null, outEl: null };
 const OUT_ID = { master: 0, view: 1 };
+// In the macOS app the app itself takes the place of the bridge: same messages, no network connection
+function nativeSocket() {
+  const ws = { readyState: 1, bufferedAmount: 0, send: t => NATIVE.send(t), close() {}, onopen: null, onmessage: null };
+  NATIVE.onMessage(data => ws.onmessage({ data }));
+  NATIVE.onFrame((slot, frame) => {
+    const s = slots[slot];
+    if (!s || s.type !== 'syphon' || !s.subUUID) { frame.close(); return; }
+    queueFrame(s, frame);
+  });
+  window.opener.document.body.replaceChildren();   // canvases of the page before a reload
+  setTimeout(() => ws.onopen());
+  return ws;
+}
 function bridgeURL() { return location.protocol === 'http:' && location.port === '8766' ? `ws://${location.host}/ws` : 'ws://localhost:8766/ws'; }
 function bridgeSend(o) { if (bridge.ws && bridge.ws.readyState === 1) bridge.ws.send(JSON.stringify(o)); }
 function bridgeStatus() {
   if (bridge.statusEl) bridge.statusEl.textContent = bridge.ok
-    ? Tf('Bridge connected · {0} Syphon servers found', bridge.servers.length)
+    ? Tf(NATIVE ? '{0} Syphon servers found' : 'Bridge connected · {0} Syphon servers found', bridge.servers.length)
     : T(!IS_LOCAL ? 'Syphon is only available offline – run the sim locally (start.command, macOS).'
       : IS_MAC ? 'Bridge not connected – start ./syphon-bridge in the “bridge” folder (or start.command)'
                : 'The Syphon bridge runs on macOS only (Syphon exists only there). Camera / virtual cam, window capture and video files work everywhere.');
@@ -1275,6 +1298,13 @@ function renderServers() {
   });
 }
 function outStartMsg(k) { bridgeSend({ cmd: 'out_start', id: OUT_ID[k], name: state.out[k].name }); }
+// Frames never arrive exactly in step with the display. One frame may therefore wait behind the next one to be shown;
+// without it, two frames in one display cycle and none in the next would halve the frame rate.
+function queueFrame(s, frame) {
+  if (!s.pending) { s.pending = frame; return; }
+  if (s.waiting) { s.pending.close(); s.pending = s.waiting; }
+  s.waiting = frame;
+}
 // Decodes one JPEG at a time and always continues with the newest one (no backlog, no reordering).
 // With alpha (first byte | 0x80, then the picture height) the JPEG holds the picture on top and its alpha as grey values
 // at the bottom; bm.picH = height of each of them, undefined for ordinary pictures.
@@ -1283,9 +1313,8 @@ function decodeFrame(s) {
   s.frame = null; s.decoding = true;
   createImageBitmap(new Blob([u8.subarray(alpha ? 3 : 1)], { type: 'image/jpeg' }), { imageOrientation: 'flipY' }).then(bm => {
     if (tok !== s.tok) { bm.close(); return; }
-    if (s.pending) s.pending.close();
     if (alpha) bm.picH = u8[1] << 8 | u8[2];
-    s.pending = bm;
+    queueFrame(s, bm);
     if (!s.origW) { s.w = bm.width; s.h = bm.picH || bm.height; }
   }).catch(() => {}).finally(() => { s.decoding = false; if (s.frame) decodeFrame(s); });
 }
@@ -1301,7 +1330,7 @@ function bridgeConnect() {
   if (bridge.ws && bridge.ws.readyState < 2) return;
   clearTimeout(bridgeRetry);
   let ws;
-  try { ws = new WebSocket(bridgeURL()); } catch (e) { bridgeLater(); return; }
+  try { ws = NATIVE ? nativeSocket() : new WebSocket(bridgeURL()); } catch (e) { bridgeLater(); return; }
   ws.binaryType = 'arraybuffer'; bridge.ws = ws;
   ws.onopen = () => {
     if (bridge.ws !== ws) return;
@@ -1317,7 +1346,7 @@ function bridgeConnect() {
   ws.onerror = () => {};
   ws.onmessage = ev => {
     if (typeof ev.data !== 'string') {
-      const u8 = new Uint8Array(ev.data);
+      const u8 = ev.data instanceof Uint8Array ? ev.data : new Uint8Array(ev.data);
       if (u8[0] === 0x7f) { onOsc(u8.subarray(1)); return; }
       const s = slots[u8[0] & 0x7f];
       if (!s || s.type !== 'syphon') return;
@@ -1335,7 +1364,7 @@ function bridgeConnect() {
       const L = state.layers[m.slot];
       s.status = `${L.syphonApp ? L.syphonApp + ' – ' : ''}${L.syphonName || 'Syphon'} · ${m.w}×${m.h}`;
       syncUI();
-    } else if (m.type === 'out') { const k = m.id === 1 ? 'view' : 'master'; bridge.out[k] = !!m.active; outFbos[k].sig = null; bridgeStatus(); housekeeping(); }
+    } else if (m.type === 'out') { const k = m.id === 1 ? 'view' : 'master'; bridge.out[k] = !!m.active; outFbos[k].sig = null; if (NATIVE) nativeOut(k); bridgeStatus(); housekeeping(); }
     else if (m.type === 'osc') {
       osc.on = !!m.active;
       osc.info = m.active ? Tf('Listening: {0}, port {1}', (m.addresses || []).join(' / '), m.port) : Tf('Port {0} cannot be used (taken by another program?)', m.port);
@@ -1743,7 +1772,7 @@ function buildLayer(i) {
 
   body.append(h('h4', null, 'Source'));
   const srcSel = mkSelect(body, 'Type', L, 'srcType', [
-    ['test', 'Test pattern'], ['syphon', IS_LOCAL ? 'Syphon (via bridge)' : 'Syphon (offline only)'], ['camera', 'Camera / virtual cam'], ['screen', 'Window / screen'], ['file', 'Video / image file'],
+    ['test', 'Test pattern'], ['syphon', NATIVE ? 'Syphon' : IS_LOCAL ? 'Syphon (via bridge)' : 'Syphon (offline only)'], ['camera', 'Camera / virtual cam'], ['screen', 'Window / screen'], ['file', 'Video / image file'],
   ], () => {
     if (L.srcType === 'test') useTest(i);
     else if (L.srcType === 'syphon') connectSyphon(i);
@@ -1766,7 +1795,7 @@ function buildLayer(i) {
   const syFps = mkSelect(body, 'Frame rate', L, 'syphonFps', [[30, '30 fps'], [60, '60 fps']], () => ensureSub(i, true));
   const syAlpha = mkSelect(body, 'Alpha channel', L, 'syphonAlpha', [[0, 'Off (opaque)'], [1, 'On'], [2, 'On (straight alpha)']], () => ensureSub(i, true));
   const syBtn = mkBtns(body, [['Refresh server list', () => bridgeSend({ cmd: 'list' })]]);
-  const syNote = h('div', 'status notice', 'Syphon needs the local bridge (macOS only). This online version cannot use it – download it from GitHub and run start.command.');
+  const syNote = h('div', 'status notice', 'Syphon needs macOS and either the Mac app or the local bridge (start.command). Both are on GitHub.');
   body.append(syNote);
   const devRow = h('div', 'row two'), devSel = h('select');
   devRow.append(h('label', null, 'Device'), devSel); body.append(devRow);
@@ -1810,7 +1839,7 @@ function buildLayer(i) {
   onSync(() => {
     tk.row.classList.toggle('hide', L.srcType !== 'test');
     syRow.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
-    syRes.row.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
+    syRes.row.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL || !!NATIVE);   // the app always takes the original size
     syFps.row.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
     syAlpha.row.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
     syBtn.classList.toggle('hide', L.srcType !== 'syphon' || !IS_LOCAL);
@@ -1947,11 +1976,11 @@ const HELP_HTML = {
 };
 const ABOUT_HTML = {
   de: `<b>HOPE Dome Sim</b> · von <b>Sonarkon</b> · <a href="https://github.com/sonarkon/Dome-Sim" target="_blank" rel="noopener">GitHub</a><br>
-    Syphon (BSD-2-Clause, © Syphon-Mitwirkende) über die Brücke, nur macOS · <a href="https://syphon.github.io/" target="_blank" rel="noopener">syphon.github.io</a><br>
+    Syphon (BSD-2-Clause, © Syphon-Mitwirkende) ${NATIVE ? '' : 'über die Brücke, nur macOS '}· <a href="https://syphon.github.io/" target="_blank" rel="noopener">syphon.github.io</a><br>
     Domemaster nach den <a href="https://imersa.org/guidelines" target="_blank" rel="noopener">IMERSA-Richtlinien</a><br>
     ☕ Gefällt dir das Tool? <a href="https://ko-fi.com/sonarkon" target="_blank" rel="noopener">Unterstütze es auf Ko-fi</a>`,
   en: `<b>HOPE Dome Sim</b> · by <b>Sonarkon</b> · <a href="https://github.com/sonarkon/Dome-Sim" target="_blank" rel="noopener">GitHub</a><br>
-    Syphon (BSD 2-clause, © Syphon contributors) via the bridge, macOS only · <a href="https://syphon.github.io/" target="_blank" rel="noopener">syphon.github.io</a><br>
+    Syphon (BSD 2-clause, © Syphon contributors) ${NATIVE ? '' : 'via the bridge, macOS only '}· <a href="https://syphon.github.io/" target="_blank" rel="noopener">syphon.github.io</a><br>
     Domemaster per the <a href="https://imersa.org/guidelines" target="_blank" rel="noopener">IMERSA guidelines</a><br>
     ☕ Like this tool? <a href="https://ko-fi.com/sonarkon" target="_blank" rel="noopener">Support it on Ko-fi</a>`,
 };
@@ -2309,7 +2338,7 @@ function buildPanel() {
     row.append(h('label', null, 'UDP port'), inp); ob.append(row);
     osc.el = h('div', 'status'); osc.el.style.whiteSpace = 'pre-line'; ob.append(osc.el); onSync(oscStatus);
     ob.append(h('div', 'status', '/scene/3 · /scene/next · /blackout 1 · /fade 2 · /rotate 90 · /layer/2/opacity 0.5 – complete list in the README'));
-  } else ob.append(h('div', 'status', 'OSC needs the local bridge (macOS only). This online version cannot use it.'));
+  } else ob.append(h('div', 'status', 'OSC needs macOS and either the Mac app or the local bridge (start.command). Both are on GitHub.'));
 
   const vb = mkSection(panelR, 'View & dome');
   mkSlider(vb, 'Diameter', d, 'diameter', 4, 40, 0.5, { fmt: v => v + ' m', onInput: () => { seat.inp.max = (d.diameter / 2 * 0.9).toFixed(1); d.seatDist = Math.min(d.seatDist, d.diameter / 2 * 0.9); } });
@@ -2375,7 +2404,7 @@ function buildPanel() {
 
   const sb = mkSection(panelR, 'Syphon');
   bridge.statusEl = h('div', 'status'); sb.append(bridge.statusEl);
-  mkBtns(sb, [['Reconnect bridge', () => { const old = bridge.ws; bridge.ws = null; try { if (old) old.close(); } catch (e) {} bridgeDown(); bridgeWait = 2000; bridgeConnect(); }]]);
+  if (!NATIVE) mkBtns(sb, [['Reconnect bridge', () => { const old = bridge.ws; bridge.ws = null; try { if (old) old.close(); } catch (e) {} bridgeDown(); bridgeWait = 2000; bridgeConnect(); }]]);
   const outBlock = (key, title, ratio) => {
     const oo = o[key];
     mkCheck(sb, title, oo, 'on', () => { if (oo.on) outStartMsg(key); else bridgeSend({ cmd: 'out_stop', id: OUT_ID[key] }); });
@@ -2385,8 +2414,8 @@ function buildPanel() {
     onSync(() => { if (document.activeElement !== inp) inp.value = oo.name; });
     row.append(h('label', null, 'Server name'), inp); sb.append(row);
     mkSelect(sb, 'Size', oo, 'size', ratio === 1
-      ? [[512, '512 × 512'], [1024, '1024 × 1024'], [1536, '1536 × 1536'], [2048, '2048 × 2048']]
-      : [[960, '960 × 540'], [1280, '1280 × 720'], [1920, '1920 × 1080']]);
+      ? [[512, '512 × 512'], [1024, '1024 × 1024'], [1536, '1536 × 1536'], [2048, '2048 × 2048'], ...(NATIVE ? [[3072, '3072 × 3072'], [4096, '4096 × 4096']] : [])]
+      : [[960, '960 × 540'], [1280, '1280 × 720'], [1920, '1920 × 1080'], ...(NATIVE ? [[3840, '3840 × 2160']] : [])]);
   };
   outBlock('master', 'Output domemaster 1:1 (fisheye)', 1);
   mkCheck(sb, 'Grid in domemaster output', o.master, 'grid');
@@ -2394,10 +2423,12 @@ function buildPanel() {
   mkSelect(sb, 'Frame rate', o, 'fps', [[15, '15 fps'], [30, '30 fps'], [60, '60 fps']]);
   mkCheck(sb, 'Flip output vertically', o, 'flip');
   bridge.outEl = h('div', 'status', 'Output off'); sb.append(bridge.outEl);
-  sb.append(h('div', 'status', 'Raw frames over localhost: 1024 px ≈ 4 MB per frame, 2048 px ≈ 16 MB.'));
-  const det = h('details');
-  det.innerHTML = HELP_HTML[LANG];
-  sb.append(det);
+  if (!NATIVE) {
+    sb.append(h('div', 'status', 'Raw frames over localhost: 1024 px ≈ 4 MB per frame, 2048 px ≈ 16 MB.'));
+    const det = h('details');
+    det.innerHTML = HELP_HTML[LANG];
+    sb.append(det);
+  }
   if (!IS_LOCAL) {   // hosted page: Syphon controls are shown but disabled, with a clear notice
     sb.classList.add('offline-only');
     sb.prepend(h('div', 'status notice', 'Syphon input/output is only available in the local version (macOS).'));
@@ -2464,7 +2495,7 @@ function setLayerUniforms(look) {
     fv.push(...(L.feSplit ? L.fe : [L.feather, L.feather, L.feather, L.feather]));
     fg.push(Math.pow(2, (L.fCurve - 0.5) * 4));
     const src = slots[id].src;
-    stk.push(src && src.picH ? src.picH / src.height : 0, L.syphonAlpha === 2 ? 1 : 0);
+    if (isFrame(src)) stk.push(-1, L.syphonAlpha); else stk.push(src && src.picH ? src.picH / src.height : 0, L.syphonAlpha === 2 ? 1 : 0);
   }
   gl.uniform1iv(U.uExt, ex); gl.uniform3fv(U.uFill, fill); gl.uniform1fv(U.uAsp, asp); gl.uniform1fv(U.uInset, ins); gl.uniform4fv(U.uFeath, fv); gl.uniform1fv(U.uFGam, fg);
   gl.uniform1fv(U.uOn, on); gl.uniform1fv(U.uOpacity, op); gl.uniform1fv(U.uFeather, fe);
@@ -2514,11 +2545,55 @@ function outputsDue(t) {
   return ['master', 'view'].filter(key => {
     const oo = o[key], f = outFbos[key];
     if (!oo.on || !bridge.out[key] || f.sync) return false;
-    if (t - lastOut[key] < 1000 / o.fps - 2) return false;
+    if (t - lastOut[key] < 1000 / o.fps - 2 || (NATIVE && nativeBusy(key))) return false;
     if (f.sig === frameSig && t - f.sentT < 1000) return false;
     const h = key === 'master' ? oo.size : Math.round(oo.size * 9 / 16);
     return ws.bufferedAmount <= oo.size * h * 4 * 1.5;   // back-pressure: skip when the socket is backed up
   });
+}
+// macOS app: the outputs are canvases in an invisible window (the opener of this one), one below the other.
+// The app publishes its picture without leaving the GPU; out_layout tells it which part belongs to which output.
+const outCvs = { master: null, view: null };
+function nativeOut(key) {
+  const o = outCvs[key], body = window.opener.document.body;
+  if (!bridge.out[key]) { if (o) { o.cv.remove(); o.c.gl.getExtension('WEBGL_lose_context').loseContext(); outCvs[key] = null; nativeLayout(); } return; }
+  if (o) { nativeLayout(); return; }
+  const cv = body.ownerDocument.createElement('canvas'); cv.width = cv.height = 16; body.append(cv);
+  const c = makeGLContext(cv);
+  if (!c) { cv.remove(); return; }
+  const n = outCvs[key] = { cv, c };
+  guardContext(cv, () => n.c, nc => { if (outCvs[key] === n) { n.c = nc; n.sync = null; outFbos[key].sig = null; } });
+}
+function nativeLayout() {
+  const rects = {}; let w = 0, y = 0;
+  for (const k of ['master', 'view']) if (outCvs[k]) {
+    const cv = outCvs[k].cv;
+    cv.style.top = y + 'px'; rects[OUT_ID[k]] = [0, y, cv.width, cv.height];
+    w = Math.max(w, cv.width); y += cv.height; outFbos[k].sig = null;
+  }
+  if (w) bridgeSend({ cmd: 'out_layout', w, h: y, rects });
+}
+// Is the GPU still busy with the previous picture of this output? Then the next one has to wait, otherwise a
+// graphics card at its limit would spend its time on pictures that are never shown.
+function nativeBusy(key) {
+  const n = outCvs[key];
+  if (!n || !n.sync || n.c.lost) return false;
+  const g = n.c.gl, st = g.clientWaitSync(n.sync, 0, 0);
+  if (st === g.TIMEOUT_EXPIRED) return true;
+  g.deleteSync(n.sync); n.sync = null;
+  return false;
+}
+function drawNativeOut(key, w, h, o) {
+  const n = outCvs[key];
+  if (!n || n.c.lost) return;
+  if (n.cv.width !== w || n.cv.height !== h) { n.cv.width = w; n.cv.height = h; nativeLayout(); }
+  useCtx(n.c);
+  try {
+    uploadTextures(n.c); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    draw(w, h, { ...o, flip: -o.flip, bgr: 0 });   // Syphon: first row = bottom
+    n.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+  } finally { useCtx(mainCtx); }
+  perf.out++;
 }
 // Renders the outputs; collectOutput() reads and sends them in a later frame, once the GPU has finished.
 // (Reading right away would block the whole page until then.)
@@ -2528,16 +2603,16 @@ function renderOutput(t, keys) {
     const oo = o[key], w = oo.size, h = key === 'master' ? oo.size : Math.round(oo.size * 9 / 16);
     const f = outFbos[key];
     lastOut[key] = t;
-    ensureFbo(f, OUT_ID[key], w, h);
+    const flip = o.flip ? -1 : 1, paint = NATIVE ? (...a) => drawNativeOut(key, ...a) : draw;
+    if (!NATIVE) { ensureFbo(f, OUT_ID[key], w, h); gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo); }
     f.sig = frameSig; f.sentT = t;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo);
-    const flip = o.flip ? -1 : 1;
     if (key === 'master') {
-      draw(w, h, { cam: { kind: 'master' }, view: 2, base: 0, grid: oo.grid ? state.dome.grid * live.level : 0, ms: 1, bg: 0, ring: 0, flip, bgr: 1 });
+      paint(w, h, { cam: { kind: 'master' }, view: 2, base: 0, grid: oo.grid ? state.dome.grid * live.level : 0, ms: 1, bg: 0, ring: 0, flip, bgr: 1 });
     } else {
       const v = state.view === 'master' ? 'inside' : state.view, d = state.dome;
-      draw(w, h, { cam: cam(v), view: viewIdx(v), base: d.ambient, grid: d.gridOn ? d.grid : 0, ms: 0.92, bg: 0, ring: 0, flip, bgr: 1 });
+      paint(w, h, { cam: cam(v), view: viewIdx(v), base: d.ambient, grid: d.gridOn ? d.grid : 0, ms: 0.92, bg: 0, ring: 0, flip, bgr: 1 });
     }
+    if (NATIVE) continue;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     f.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
@@ -2712,7 +2787,7 @@ function updateFill(s, src, L, t) {
 }
 function measureFill(s, src, L) {
   try {
-    const w = src.videoWidth || src.naturalWidth || src.width, h = src.picH || src.videoHeight || src.naturalHeight || src.height;
+    const w = src.videoWidth || src.naturalWidth || src.displayWidth || src.width, h = src.picH || src.videoHeight || src.naturalHeight || src.displayHeight || src.height;
     if (!w || !h) return false;
     const cw = L.crop[2] - L.crop[0], ch0 = L.crop[3] - L.crop[1], k = L.extInset;
     const flipped = src === s.bitmap, top = L.crop[1] + ch0 * k, hh = ch0 * (1 - 2 * k);   // Syphon pictures are decoded upside down
@@ -2722,6 +2797,10 @@ function measureFill(s, src, L) {
       return edgeCtx.getImageData(0, 0, 48, 27).data;
     };
     const d = read(src.picH ? src.height - h : 0), ch = [[], [], []];
+    if (isFrame(src) && L.syphonAlpha !== 1) for (let o = 0; o < d.length; o += 4) {   // the canvas divided by alpha: undo
+      for (let q = 0; q < 3; q++) d[o + q] = d[o + q] * d[o + 3] / 255;
+      if (!L.syphonAlpha) d[o + 3] = 255;
+    }
     if (src.picH) {   // stacked alpha (see decodeFrame)
       const al = read(0);
       for (let o = 0; o < d.length; o += 4) {
@@ -2763,7 +2842,7 @@ function pumpSources(t) {
     } else if (s.type === 'syphon') {
       if (s.pending) {
         if (s.bitmap) s.bitmap.close();
-        s.src = s.bitmap = s.pending; s.pending = null; s.ver++;
+        s.src = s.bitmap = s.pending; s.pending = s.waiting; s.waiting = null; s.ver++;
       } else if (!s.bitmap) {       // no frame (yet): explanatory placeholder, redrawn only when its state changes
         const key = syphonPlaceholderKey();
         if (s.phKey !== key) { drawSyphonPlaceholder(s, key); s.phKey = key; s.src = s.canvas; s.ver++; }
@@ -2798,7 +2877,11 @@ function uploadTextures(c) {
     const s = slots[id];
     gl.activeTexture(gl.TEXTURE0 + id); gl.bindTexture(gl.TEXTURE_2D, s.tex);
     if (!isShown(id) || !s.src || c.ver[id] === s.ver) continue;
+    // Syphon frames of the app are taken over as they are; “premultiply” stays on, Chrome regards them as premultiplied already
+    const raw = isFrame(s.src);
+    if (raw) gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, s.src);
+    if (raw) gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     c.ver[id] = s.ver;
   }
 }

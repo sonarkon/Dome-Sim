@@ -1,6 +1,10 @@
 # build output
 bridge/syphon-bridge
 bridge/Syphon.framework/
+# macOS app
+mac/node_modules/
+mac/build/
+mac/dist/
 # macOS
 .DS_Store
 # editors

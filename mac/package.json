@@ -1,0 +1,20 @@
+{
+  "name": "hope-dome-sim",
+  "productName": "HOPE Dome Sim",
+  "version": "1.0.0",
+  "description": "Browser-based dome projection simulator as a macOS app with built-in Syphon and OSC",
+  "author": "Sonarkon",
+  "license": "MIT",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "native": "./build.sh native",
+    "start": "./build.sh native && electron .",
+    "dist": "./build.sh dist"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2",
+    "node-api-headers": "1.9.0"
+  }
+}
