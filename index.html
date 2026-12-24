@@ -67,7 +67,8 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:12px/1.
 .plist .del{flex:none;background:none;border:0;color:var(--dim);cursor:pointer;padding:3px 5px;border-radius:5px}
 .plist .del:hover{color:var(--fg);background:#ffffff14}
 .plist .del svg{display:block;width:13px;height:13px}
-.plist .prow.cur .del{visibility:hidden}
+#projects .prow.cur .del{visibility:hidden}
+.plist .nameedit{flex:1;min-width:0;background:var(--card);color:var(--fg);border:1px solid var(--acc);border-radius:5px;padding:4px 6px;font:inherit}
 #nogl{position:absolute;inset:0;display:grid;place-items:center;font-size:15px}
 #nogl[hidden]{display:none}
 aside{overflow-y:auto;background:var(--panel);padding:10px 14px 40px}
@@ -267,6 +268,13 @@ const DE = {
   '16:9 rectangle': '16:9 Rechteck', '2:1 panorama (equirect)': '2:1 Panorama (Equirect)', '1:1 domemaster (fisheye)': '1:1 Domemaster (Fisheye)',
   'Syphon server': 'Syphon-Server', '— choose server —': '— Server wählen —', '— bridge not connected —': '— Brücke nicht verbunden —',
   'Transfer': 'Übertragung', '960 px wide': '960 px breit', '1280 px wide': '1280 px breit', '1920 px wide': '1920 px breit', '2560 px wide': '2560 px breit',
+  'Scenes': 'Szenen', 'Scene {0}': 'Szene {0}', 'Save look as scene': 'Als Szene sichern', 'Blackout': 'Blackout', 'BLACKOUT · B': 'BLACKOUT · B',
+  'Set up the layers, then save the look as a scene.': 'Layer einrichten und den Stand als Szene sichern.',
+  'Start this scene': 'Szene starten', 'changed': 'geändert', 'active': 'aktiv', 'Rename': 'Umbenennen', 'Move up': 'Nach oben',
+  'Replace this scene with the current look': 'Szene durch den aktuellen Stand ersetzen', 'Delete scene (can be undone)': 'Szene löschen (rückgängig machbar)',
+  'Fade everything to black and back · B': 'Alles nach Schwarz und zurück blenden · B', 'Scene fade': 'Überblendung', 'Blackout fade': 'Blackout-Zeit',
+  'Start videos anew when they appear': 'Videos beim Einblenden neu starten',
+  'Keys: Shift+1 … 9 = scene, N / P = next / previous, B = blackout': 'Tasten: Umschalt+1 … 9 = Szene, N / P = nächste / vorige, B = Blackout',
   'Alpha channel': 'Alphakanal', 'Off (opaque)': 'Aus (deckend)', 'On': 'An', 'On (straight alpha)': 'An (Straight Alpha)',
   'Original': 'Original', 'Refresh server list': 'Server-Liste aktualisieren',
   'Device': 'Gerät', 'Default camera': 'Standardkamera', '— load devices first —': '— zuerst „Geräte laden“ —',
@@ -466,18 +474,33 @@ const defState = () => ({
   out: { fps: 30, flip: false,
          master: { on: false, name: 'HOPE Dome Sim Domemaster', size: 1024, grid: false },
          view: { on: false, name: 'HOPE Dome Sim Ansicht', size: 1280 } },
+  scenes: [],    // see “Scenes”
+  cue: { fade: 2, black: 1, restart: true },   // seconds for scene changes and blackout, start videos anew when they appear
   sel: 0,
   showUI: true,   // frames, handles and labels in the viewport
   show: { on: false, fps: 15, scale: 0.5 },
   win: { fps: 60, max: 4096, grid: false, tools: false },   // separate domemaster window
 });
 const state = defState();
+// A scene is a snapshot of how the layers look: { id, name, rotate, order, layers: { layer id: LOOK fields } }.
+// It does not contain the sources – those belong to the layer and are the same in all scenes.
+const LOOK = ['on', 'opacity', 'blend', 'mapping', 'az', 'el', 'roll', 'size', 'aspect', 'autoAspect', 'ox', 'oy', 'keyH', 'keyV',
+  'feather', 'fCurve', 'feSplit', 'fe', 'crop', 'flipX', 'flipY', 'extend', 'extInset'];
+const lookOf = L => JSON.parse(JSON.stringify(Object.fromEntries(LOOK.map(k => [k, L[k]]))));
+function cleanScene(x) {   // from a file or the browser storage: known fields only, everything else gets its default
+  if (!x || typeof x !== 'object') return null;
+  const sc = { id: typeof x.id === 'string' && x.id ? x.id : Math.random().toString(36).slice(2), name: typeof x.name === 'string' ? x.name : '',
+    rotate: Number.isFinite(x.rotate) ? x.rotate : 0, order: Array.isArray(x.order) ? x.order.filter(i => Number.isInteger(i) && i >= 0 && i < MAXL) : [], layers: {} };
+  for (let i = 0; i < MAXL; i++) if (x.layers && x.layers[i]) { sc.layers[i] = lookOf(defLayer(i)); deepAssign(sc.layers[i], x.layers[i]); }
+  return sc;
+}
 // Copies known fields only; values of the wrong type (damaged or foreign presets) are ignored
 function deepAssign(t, s) {
   for (const k in s) {
     const v = s[k];
     if (!Object.prototype.hasOwnProperty.call(t, k)) continue;
-    if (Array.isArray(v)) {
+    if (k === 'scenes') { if (Array.isArray(v)) t.scenes = v.map(cleanScene).filter(Boolean); }
+    else if (Array.isArray(v)) {
       if (Array.isArray(t[k])) v.forEach((x, i) => {
         if (x && typeof x === 'object') { if (t[k][i]) deepAssign(t[k][i], x); }
         else if (t[k][i] === undefined ? Number.isFinite(x) : typeof x === typeof t[k][i]) t[k][i] = x;
@@ -532,12 +555,12 @@ function persist() {
 function save() { clearTimeout(saveT); saveT = setTimeout(flushSave, 250); }
 
 /* ───── Undo / redo ─────
-   Covers layers, their order and the project name – not the camera, seat or outputs, so that looking around
+   Covers layers, their order, scenes and the project name – not the camera, seat or outputs, so that looking around
    never ends up in the history. Changes are grouped by the save() debounce (one slider drag = one step). */
 const hist = { past: [], cur: '', future: [], els: [] };
 function historyCore(st = state) {   // left out because they change by themselves: an aspect that follows the source, the id of a named Syphon server
   const layers = st.layers.map(L => ({ ...L, aspect: L.autoAspect ? undefined : L.aspect, syphonUUID: L.syphonName ? undefined : L.syphonUUID }));
-  return JSON.stringify({ project: st.project, order: st.order, layers });
+  return JSON.stringify({ project: st.project, order: st.order, layers, scenes: st.scenes });
 }
 function commitHistory() {
   const c = historyCore();
@@ -554,7 +577,7 @@ function stepHistory(from, to) {
   to.push(hist.cur); hist.cur = from.pop();
   const before = state.layers.map(sourceKey), servers = state.layers.map(serverKey), p = JSON.parse(hist.cur);
   state.project = p.project; state.order.length = 0; state.order.push(...p.order);
-  deepAssign(state.layers, p.layers); sanitizeOrder();
+  deepAssign(state.layers, p.layers); deepAssign(state, { scenes: p.scenes }); sanitizeOrder();
   state.layers.forEach((L, i) => {
     if (serverKey(L) !== servers[i]) L.syphonUUID = '';   // looked up again by name
     if (sourceKey(L) !== before[i]) restoreSource(i);
@@ -795,6 +818,7 @@ uniform float uAsp[2], uInset[2];
 uniform vec4 uFeath[2];
 uniform float uFGam[2];
 uniform vec2 uFlip[2];
+uniform float uLevel;           // 0 = blackout, 1 = normal
 uniform vec2 uStk[2];   // Syphon with alpha: x = share of the picture in the stacked texture (0 = ordinary texture), y = 1: straight alpha
 
 vec3 toDome(vec3 p){ return vec3(p.x, p.y*uTilt.x-p.z*uTilt.y, p.z*uTilt.x+p.y*uTilt.y); }
@@ -918,6 +942,7 @@ void main(){
   }
   vec4 l0=layerCol(0,uTex0,d), l1=layerCol(1,uTex1,d);
   vec3 acc=blendL(blendL(vec3(0.),l0,uBlend[0]),l1,uBlend[1]);
+  acc*=uLevel;
   vec2 g=gridLines(d);
   vec3 dome=vec3(uBase)+acc*(1.-uBase);
   dome=mix(dome,vec3(.72,.82,1.),g.x*uGrid);
@@ -960,7 +985,7 @@ function makeGLContext(canvas) {
   g.linkProgram(p);
   if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p));
   g.useProgram(p);
-  const names = ['uRes','uView','uEye','uRight','uUp','uFwd','uSeat','uTanH','uFishH','uLens','uTilt','uBase','uGrid','uMS','uOutBg','uRingK','uFlipY','uBGR','uFloorY','uGridA','uGridE', ...Array.from({ length: MAXL }, (_, i) => 'uTex' + i),
+  const names = ['uRes','uView','uEye','uRight','uUp','uFwd','uSeat','uTanH','uFishH','uLens','uTilt','uBase','uGrid','uMS','uOutBg','uRingK','uFlipY','uBGR','uFloorY','uGridA','uGridE','uLevel', ...Array.from({ length: MAXL }, (_, i) => 'uTex' + i),
     'uOn[0]','uOpacity[0]','uFeather[0]','uMode[0]','uBlend[0]','uC[0]','uR[0]','uU[0]','uH[0]','uCrop[0]','uPan[0]','uFlip[0]','uExt[0]','uFill[0]','uAsp[0]','uInset[0]','uFeath[0]','uFGam[0]','uStk[0]'];
   const u = {};
   names.forEach(n => u[n.replace('[0]', '')] = g.getUniformLocation(p, n));
@@ -1472,6 +1497,9 @@ const ICON = (() => {
     unlock: svg('<rect x="3.6" y="7.2" width="8.8" height="6.2" rx="1.2"/><path d="M5.6 7.2V5.4a2.4 2.4 0 0 1 4.6-.9"/>'),
     undo: svg('<path d="M5.6 3 2.8 5.8l2.8 2.8"/><path d="M3 5.8h6.2a3.6 3.6 0 0 1 0 7.2H6"/>'),
     redo: svg('<path d="M10.4 3l2.8 2.8-2.8 2.8"/><path d="M13 5.8H6.8a3.6 3.6 0 0 0 0 7.2H10"/>'),
+    save: svg('<path d="M8 2.4v7.2M5.2 7 8 9.8 10.8 7M3 12.8h10"/>'),
+    pen: svg('<path d="M3.2 12.8l.6-2.6 6.9-6.9 2 2-6.9 6.9z"/>'),
+    up: svg('<path d="M8 12.6V3.6M4.6 7 8 3.6 11.4 7"/>'),
     x: svg('<path d="M4.4 4.4l7.2 7.2M11.6 4.4l-7.2 7.2"/>'),
     play: svg('<path d="M5 3.6v8.8l7-4.4z" fill="currentColor"/>'),
     pause: svg('<path d="M5.2 3.5v9M10.8 3.5v9" stroke-width="2"/>'),
@@ -1550,6 +1578,7 @@ function removeLayer(id) {
   if (L.locked) return;
   useTest(id);
   L.used = false;
+  state.scenes.forEach(sc => { delete sc.layers[id]; });   // the slot may get a different layer later
   const k = state.order.indexOf(id); if (k >= 0) state.order.splice(k, 1);
   if (state.sel === id) selectLayer(state.order.length ? state.order[state.order.length - 1] : 0);
   syncUI(); save();
@@ -1923,6 +1952,7 @@ function applyProjectTitle() {
 // next: the project the new state belongs to; without it the open project itself is changed (reset, can be undone)
 function applyState(p, next) {
   flushSave();
+  fading.length = 0; live.scene = '';
   if (next) proj = next;
   const on = { master: state.out.master.on, view: state.out.view.on }, names = state.out.master.name + '|' + state.out.view.name;
   state.layers.forEach(L => { L.used = false; });
@@ -1953,7 +1983,7 @@ function projectData() {
 // What counts as a change of the project (looking around, selection or window settings do not)
 function contentKey(st = state) {
   const o = st.out;
-  return historyCore(st) + JSON.stringify([st.dome, o.fps, o.flip, ...['master', 'view'].map(k => [o[k].name, o[k].size, o[k].grid])]);
+  return historyCore(st) + JSON.stringify([st.dome, st.cue, o.fps, o.flip, ...['master', 'view'].map(k => [o[k].name, o[k].size, o[k].grid])]);
 }
 const EMPTY_KEY = contentKey(defState());
 function storeProject() {
@@ -2244,7 +2274,18 @@ function buildPanel() {
     ['Reset all', () => { if (confirm(T('Reset layers, dome, view and outputs? Only the layers can be restored with undo.'))) applyState(defState()); }]]),
     ['One file including all videos and images, for moving to another computer']);
   projUI.status = h('div', 'status'); pb.append(projUI.status);
-  if (!DEMO) { projUI.list = h('div', 'plist'); mkSection(panelR, 'Recent projects').append(projUI.list); renderProjects(); }
+  if (!DEMO) { projUI.list = h('div', 'plist'); projUI.list.id = 'projects'; mkSection(panelR, 'Recent projects').append(projUI.list); renderProjects(); }
+
+  const cb = mkSection(panelR, 'Scenes');
+  sceneUI.list = h('div', 'plist'); cb.append(sceneUI.list); onSync(renderScenes);
+  const cueBtns = mkBtns(cb, [['Save look as scene', addScene], ['Blackout', () => setBlackout(!live.black)]]);
+  cueBtns.children[1].title = T('Fade everything to black and back · B');
+  onSync(() => cueBtns.children[1].classList.toggle('primary', live.black));
+  const sec = v => v.toFixed(1) + ' s';
+  mkSlider(cb, 'Scene fade', state.cue, 'fade', 0, 20, 0.5, { fmt: sec });
+  mkSlider(cb, 'Blackout fade', state.cue, 'black', 0, 10, 0.5, { fmt: sec });
+  mkCheck(cb, 'Start videos anew when they appear', state.cue, 'restart');
+  cb.append(h('div', 'status', 'Keys: Shift+1 … 9 = scene, N / P = next / previous, B = blackout'));
 
   const vb = mkSection(panelR, 'View & dome');
   mkSlider(vb, 'Diameter', d, 'diameter', 4, 40, 0.5, { fmt: v => v + ' m', onInput: () => { seat.inp.max = (d.diameter / 2 * 0.9).toFixed(1); d.seatDist = Math.min(d.seatDist, d.diameter / 2 * 0.9); } });
@@ -2351,6 +2392,8 @@ function buildPanel() {
 const geoms = new Array(MAXL).fill(null);
 const mat = new Float32Array(9 * MAXL), v3 = { C: new Float32Array(3 * MAXL), R: new Float32Array(3 * MAXL), Uu: new Float32Array(3 * MAXL) };
 let uiDirty = false;
+const fading = [];   // looks of earlier scenes that are still fading out, oldest first
+const live = { scene: '', black: false, level: 1, from: 1, t0: 0 };   // current scene, blackout (not part of the project)
 const newOut = () => ({ fbo: null, tex: null, sync: null, w: 0, h: 0, buf: null, sig: null, sentT: 0 });
 const outFbos = { master: newOut(), view: newOut() };
 const lastOut = { master: 0, view: 0 };
@@ -2372,10 +2415,12 @@ function ensureFbo(f, id, w, h) {
   f.buf = new Uint8Array(12 + w * h * 4);
   const dv = new DataView(f.buf.buffer); dv.setUint32(0, id, true); dv.setUint32(4, w, true); dv.setUint32(8, h, true);
 }
-function setLayerUniforms() {
+// look: what to draw – the current state or, while a scene fades in, an earlier one (see “Scenes”)
+function setLayerUniforms(look) {
   const on = [], op = [], fe = [], mo = [], bl = [], cr = [], fl = [], pan = [], ex = [], fill = [], asp = [], ins = [], fv = [], fg = [], stk = [];
   for (let k = 0; k < MAXL; k++) {
-    const id = state.order[k], L = id != null ? state.layers[id] : null, G = id != null ? geoms[id] : null;
+    const id = look.order[k], L = id != null ? look.layers[id] : null, G = id != null ? look.geoms[id] : null;
+    gl.uniform1i(U['uTex' + k], id != null ? id : MAXL + 1);
     if (!L || !G) {
       on.push(0); op.push(0); fe.push(0); mo.push(0); bl.push(0);
       cr.push(0, 0, 1, 1); fl.push(0, 0); pan.push(0, 0, 1, 1); ex.push(0); fill.push(0, 0, 0); asp.push(1); ins.push(0); fv.push(0, 0, 0, 0); fg.push(1); stk.push(0, 0);
@@ -2404,7 +2449,20 @@ function setLayerUniforms() {
   gl.uniformMatrix3fv(U.uH, false, mat);
   gl.uniform4fv(U.uCrop, cr); gl.uniform4fv(U.uPan, pan); gl.uniform2fv(U.uFlip, fl); gl.uniform2fv(U.uStk, stk);
 }
-// One render pass into the currently bound target
+// Draws the picture into the currently bound target. While scenes fade, the looks are drawn one over the other.
+function draw(w, h, o) {
+  fading.forEach((f, i) => {
+    setLayerUniforms(f);
+    if (i) blendPass(w, h, o, fadePos(fading[i - 1])); else pass(w, h, o);
+  });
+  setLayerUniforms({ order: state.order, layers: state.layers, geoms });
+  if (fading.length) blendPass(w, h, o, fadePos(fading[fading.length - 1])); else pass(w, h, o);
+}
+function blendPass(w, h, o, a) {
+  gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, a); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+  pass(w, h, o);
+  gl.disable(gl.BLEND);
+}
 function pass(w, h, o) {
   const c = o.cam;
   gl.viewport(0, 0, w, h);
@@ -2416,7 +2474,7 @@ function pass(w, h, o) {
   }
   gl.uniform3fv(U.uSeat, seatPos()); gl.uniform2fv(U.uTilt, tiltCS());
   gl.uniform1f(U.uBase, o.base); gl.uniform1f(U.uGrid, o.grid);
-  gl.uniform1f(U.uMS, o.ms); gl.uniform1f(U.uOutBg, o.bg); gl.uniform1f(U.uRingK, o.ring);
+  gl.uniform1f(U.uLevel, live.level); gl.uniform1f(U.uMS, o.ms); gl.uniform1f(U.uOutBg, o.bg); gl.uniform1f(U.uRingK, o.ring);
   gl.uniform1f(U.uFlipY, o.flip); gl.uniform1f(U.uBGR, o.bgr); gl.uniform1f(U.uFloorY, floorY());
   const gr = GRID_RES[clamp(state.dome.gridRes | 0, 0, GRID_RES.length - 1)];
   gl.uniform1f(U.uGridA, gr[0]); gl.uniform1f(U.uGridE, gr[1]);
@@ -2451,10 +2509,10 @@ function renderOutput(t, keys) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo);
     const flip = o.flip ? -1 : 1;
     if (key === 'master') {
-      pass(w, h, { cam: { kind: 'master' }, view: 2, base: 0, grid: oo.grid ? state.dome.grid : 0, ms: 1, bg: 0, ring: 0, flip, bgr: 1 });
+      draw(w, h, { cam: { kind: 'master' }, view: 2, base: 0, grid: oo.grid ? state.dome.grid * live.level : 0, ms: 1, bg: 0, ring: 0, flip, bgr: 1 });
     } else {
       const v = state.view === 'master' ? 'inside' : state.view, d = state.dome;
-      pass(w, h, { cam: cam(v), view: viewIdx(v), base: d.ambient, grid: d.gridOn ? d.grid : 0, ms: 0.92, bg: 0, ring: 0, flip, bgr: 1 });
+      draw(w, h, { cam: cam(v), view: viewIdx(v), base: d.ambient, grid: d.gridOn ? d.grid : 0, ms: 0.92, bg: 0, ring: 0, flip, bgr: 1 });
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     f.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -2562,10 +2620,10 @@ function attachDomeWindow(w) {
 // Still image of the domemaster in the resolution chosen for the window (grid as in the window)
 function saveMasterPNG() {
   const n = Math.min(state.win.max, gl.getParameter(gl.MAX_TEXTURE_SIZE)), f = newOut();
-  updateFrame(performance.now()); uploadTextures(mainCtx); setLayerUniforms();
+  updateFrame(performance.now()); uploadTextures(mainCtx);
   ensureFbo(f, 0, n, n);
   gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo);
-  pass(n, n, { cam: { kind: 'master' }, view: 2, base: 0, grid: state.win.grid ? state.dome.grid : 0, ms: 1, bg: 0, ring: 0, flip: -1, bgr: 0 });
+  draw(n, n, { cam: { kind: 'master' }, view: 2, base: 0, grid: state.win.grid ? state.dome.grid : 0, ms: 1, bg: 0, ring: 0, flip: -1, bgr: 0 });
   const px = new Uint8ClampedArray(n * n * 4);
   gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, px);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -2600,9 +2658,8 @@ function drawDomeWindow(t) {
   useCtx(domeWin.c);
   try {
     uploadTextures(domeWin.c);
-    setLayerUniforms();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    pass(n, n, { cam: { kind: 'master' }, view: 2, base: 0, grid: state.win.grid ? state.dome.grid : 0, ms: 1, bg: 0, ring: 0, flip: 1, bgr: 0 });
+    draw(n, n, { cam: { kind: 'master' }, view: 2, base: 0, grid: state.win.grid ? state.dome.grid * live.level : 0, ms: 1, bg: 0, ring: 0, flip: 1, bgr: 0 });
   } finally { useCtx(mainCtx); }
   // Tools (frames, handles, names) and grid labels as a 2D overlay in the window
   const wantLabels = state.win.grid && state.dome.gridLabels > 0, wantTools = state.win.tools;
@@ -2676,7 +2733,7 @@ function updateFps(t) {
 function pumpSources(t) {
   for (const id of state.order) {
     const s = slots[id], L = state.layers[id];
-    if (!L.on) continue;
+    if (!isShown(id)) continue;
     if (s.type === 'test') {        // the sweeping bar is animated at 30 fps
       if (s.testKey !== L.testKind || t - s.testT >= 31) { drawTest(s, t / 1000); s.testKey = L.testKind; s.testT = t; s.src = s.canvas; s.ver++; }
     } else if (s.type === 'syphon') {
@@ -2706,18 +2763,17 @@ function updateFrame(t) {
     geoms[i] = geom(L);
   }
   if (uiDirty) { uiDirty = false; syncUI(); }
+  updateLive();
   pumpSources(t);
-  frameSig = JSON.stringify(state) + slots.map(s => s.ver + ':' + s.fill.join()).join('|');
+  frameSig = JSON.stringify({ ...state, scenes: 0 }) + live.level + (fading.length ? '|' + t : '') + slots.map(s => s.ver + ':' + s.fill.join()).join('|');
 }
-// Textures: layer at position k (z-order) → texture unit k; only changed pictures are uploaded
+// Textures: layer id → texture unit; only changed pictures are uploaded
 function uploadTextures(c) {
-  for (let k = 0; k < MAXL; k++) {
-    const id = state.order[k];
-    gl.activeTexture(gl.TEXTURE0 + k);
-    if (id == null) { gl.bindTexture(gl.TEXTURE_2D, dummyTex); continue; }
+  gl.activeTexture(gl.TEXTURE0 + MAXL + 1); gl.bindTexture(gl.TEXTURE_2D, dummyTex);
+  for (let id = 0; id < MAXL; id++) {
     const s = slots[id];
-    gl.bindTexture(gl.TEXTURE_2D, s.tex);
-    if (!state.layers[id].on || !s.src || c.ver[id] === s.ver) continue;
+    gl.activeTexture(gl.TEXTURE0 + id); gl.bindTexture(gl.TEXTURE_2D, s.tex);
+    if (!isShown(id) || !s.src || c.ver[id] === s.ver) continue;
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, s.src);
     c.ver[id] = s.ver;
   }
@@ -2736,7 +2792,7 @@ function render(t) {
   try {
     collectOutput();
     const keys = outputsDue(t);
-    if (needView || keys.length) { uploadTextures(mainCtx); setLayerUniforms(); }
+    if (needView || keys.length) uploadTextures(mainCtx);
     if (keys.length) renderOutput(t, keys);
     outErrors = 0;
   } catch (e) {   // tolerate single failures; give up only when the output fails permanently
@@ -2748,7 +2804,7 @@ function render(t) {
   viewSig = sig; viewT = t;
   const c = cam(), d = state.dome, master = state.view === 'master';
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  pass(glc.width, glc.height, { cam: c, view: viewIdx(state.view), base: master ? 0 : d.ambient, grid: d.gridOn ? d.grid : 0, ms: 0.92, bg: master ? 0.03 : 0, ring: 1, flip: 1, bgr: 0 });
+  draw(glc.width, glc.height, { cam: c, view: viewIdx(state.view), base: master ? 0 : d.ambient, grid: d.gridOn ? d.grid : 0, ms: 0.92, bg: master ? 0.03 : 0, ring: 1, flip: 1, bgr: 0 });
   drawOverlay(c);
 }
 
@@ -2833,6 +2889,10 @@ function drawOverlay(c) {
   if (state.dome.gridOn && state.dome.gridLabels > 0) drawGridLabels(octx, proj, 1, c.kind === '3d' && c.outside ? roomToDome(c.eye) : null);
   if (state.showUI) drawLayerTools(octx, proj, 1);
   octx.globalAlpha = 1;
+  if (live.black) {
+    octx.fillStyle = '#ff6b6b'; octx.font = '700 14px -apple-system, system-ui, sans-serif'; octx.textAlign = 'center'; octx.textBaseline = 'bottom';
+    octx.fillText(T('BLACKOUT · B'), W / 2, H - 40);
+  }
   // Seat marker (outside view) and HUD (inside view)
   const dm = state.dome, R = dm.diameter / 2;
   octx.font = '600 12px -apple-system, system-ui, sans-serif';
@@ -2851,6 +2911,85 @@ function drawOverlay(c) {
     octx.fillText(Tf('Eye height {0} m · dome rim {1} m · offset to center {2}{3} m', dm.eyeH.toFixed(2), dm.spring.toFixed(2), off >= 0 ? '+' : '−', Math.abs(off).toFixed(2)), W - 14, 14);
     octx.fillText(Tf('Seat {0} m @ {1}° · FOV {2}°', dm.seatDist.toFixed(1), Math.round(dm.seatAng), Math.round(fov)), W - 14, 32);
   }
+}
+
+/* ───────────── Scenes ─────────────
+   Starting a scene copies its snapshot into the layers at once. The former look is kept (with its geometry) and
+   drawn below the new one until the fade is over, so everything can change: position, mapping, order, blend mode …
+   If the next scene starts during a fade, the looks simply pile up; nothing jumps. */
+function captureScene(sc) {
+  sc.rotate = state.dome.rotate; sc.order = [...state.order]; sc.layers = {};
+  state.order.forEach(id => { sc.layers[id] = lookOf(state.layers[id]); });
+  return sc;
+}
+function addScene() {
+  const sc = captureScene({ id: newId(), name: Tf('Scene {0}', state.scenes.length + 1) });
+  state.scenes.push(sc); live.scene = sc.id; syncUI(); save();
+}
+function startScene(i) {
+  const sc = state.scenes[i];
+  if (!sc) return false;
+  if (drag) endDrag();
+  if (state.cue.fade > 0) {
+    fading.push({ layers: JSON.parse(JSON.stringify(state.layers)), order: [...state.order], geoms: [...geoms], t0: performance.now(), dur: state.cue.fade * 1000 });
+    if (fading.length > 4) fading.shift();
+  }
+  const x = JSON.parse(JSON.stringify(sc));
+  for (const id of state.order) {
+    const L = state.layers[id], was = L.on && L.opacity > 0;
+    if (x.layers[id]) deepAssign(L, x.layers[id]); else L.on = false;   // layers added after the scene was made
+    if (state.cue.restart && !was && L.on && slots[id].kind === 'video') restartVideo(id);
+  }
+  state.order.length = 0; state.order.push(...x.order); sanitizeOrder();
+  state.dome.rotate = x.rotate;
+  live.scene = sc.id; syncUI(); save();
+  return true;
+}
+function restartVideo(id) { const v = slots[id].video; v.currentTime = 0; v.play().catch(() => {}); }
+const sceneIndex = () => state.scenes.findIndex(sc => sc.id === live.scene);
+function stepScene(d) {   // next / previous; without a current scene “next” starts the first one
+  const n = state.scenes.length, i = sceneIndex();
+  return n ? startScene(i < 0 ? (d > 0 ? 0 : n - 1) : (i + d + n) % n) : false;
+}
+function setBlackout(v) {
+  if (live.black === !!v) return;
+  live.black = !!v; live.from = live.level; live.t0 = performance.now(); syncUI();
+}
+const fadePos = f => { const x = clamp((performance.now() - f.t0) / f.dur, 0, 1); return x * x * (3 - 2 * x); };
+const isShown = id => state.layers[id].on || fading.some(f => f.layers[id].on);
+function updateLive() {
+  const now = performance.now(), done = fading.findLastIndex(f => now - f.t0 >= f.dur);
+  if (done >= 0) fading.splice(0, done + 1);
+  const to = live.black ? 0 : 1, dur = state.cue.black * 1000;
+  live.level = live.level === to ? to : dur > 0 ? live.from + (to - live.from) * clamp((now - live.t0) / dur, 0, 1) : to;
+}
+const sceneChanged = sc => { const c = captureScene({}), key = x => JSON.stringify([x.rotate, x.order, Object.entries(x.layers).map(([i, L]) => [i, { ...L, aspect: L.autoAspect ? 0 : L.aspect }])]); return key(c) !== key(sc); };
+const sceneUI = { list: null, key: '', edit: '' };
+function renderScenes() {
+  const cur = sceneIndex(), key = JSON.stringify([state.scenes.map(sc => [sc.id, sc.name]), cur, cur >= 0 && sceneChanged(state.scenes[cur]), sceneUI.edit]);
+  if (key === sceneUI.key) return;
+  sceneUI.key = key; sceneUI.list.textContent = '';
+  if (!state.scenes.length) sceneUI.list.append(h('div', 'status', 'Set up the layers, then save the look as a scene.'));
+  state.scenes.forEach((sc, i) => {
+    const row = h('div', 'prow' + (i === cur ? ' cur' : '')), b = h('button', 'open'), nm = h('span', 'nm'), when = h('span', 'when');
+    const icon = (svg, title, fn) => { const x = h('button', 'del'); x.type = 'button'; x.innerHTML = svg; x.title = T(title); x.setAttribute('aria-label', x.title); x.addEventListener('click', fn); return x; };
+    if (sceneUI.edit === sc.id) {
+      const inp = h('input', 'nameedit'); inp.type = 'text'; inp.value = sc.name;
+      const end = ok => { if (sceneUI.edit !== sc.id) return; sceneUI.edit = ''; if (ok) sc.name = inp.value.trim() || sc.name; syncUI(); save(); };
+      inp.addEventListener('blur', () => end(true));
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') end(e.key === 'Enter'); });
+      row.append(inp); sceneUI.list.append(row); inp.focus(); inp.select(); return;
+    }
+    nm.textContent = `${i + 1} · ${sc.name}`; b.type = 'button'; b.title = T('Start this scene') + (i < 9 ? ` · Shift+${i + 1}` : '');
+    when.textContent = i === cur ? T(sceneChanged(sc) ? 'changed' : 'active') : ''; b.append(nm, when);
+    b.addEventListener('click', () => startScene(i));
+    row.append(b,
+      icon(ICON.save, 'Replace this scene with the current look', () => { captureScene(sc); live.scene = sc.id; syncUI(); save(); }),
+      icon(ICON.pen, 'Rename', () => { sceneUI.edit = sc.id; syncUI(); }));
+    if (i) row.append(icon(ICON.up, 'Move up', () => { state.scenes.splice(i - 1, 0, state.scenes.splice(i, 1)[0]); syncUI(); save(); }));
+    row.append(icon(ICON.x, 'Delete scene (can be undone)', () => { state.scenes.splice(i, 1); syncUI(); save(); }));
+    sceneUI.list.append(row);
+  });
 }
 
 /* ───────────── Interaction ───────────── */
@@ -3011,7 +3150,13 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if ((e.metaKey || e.ctrlKey) && (k === 'z' || k === 'y')) { e.preventDefault(); if (k === 'y' || e.shiftKey) redo(); else undo(); return; }
   if (e.metaKey || e.ctrlKey) return;
-  if (k === '1') setView('inside'); else if (k === '2') setView('outside'); else if (k === '3') setView('master');
+  const dg = /^Digit([1-9])$/.exec(e.code);
+  if (e.shiftKey && dg) { if (!e.repeat) startScene(+dg[1] - 1); }
+  else if ((k === 'n' || k === 'p' || k === 'b') && e.repeat) return;
+  else if (k === 'n') stepScene(1);
+  else if (k === 'p') stepScene(-1);
+  else if (k === 'b') setBlackout(!live.black);
+  else if (k === '1') setView('inside'); else if (k === '2') setView('outside'); else if (k === '3') setView('master');
   else if (k === 'h') { const both = uiPrefs.left || uiPrefs.right; uiPrefs.left = uiPrefs.right = !both; applyPanels(); }
   else if (k === '[') { uiPrefs.left = !uiPrefs.left; applyPanels(); }
   else if (k === ']') { uiPrefs.right = !uiPrefs.right; applyPanels(); }
@@ -3097,7 +3242,7 @@ else {
   }
 }
 // for debugging in the console
-window.__dome = { undo, redo, hist, applyState, openProjectFile, saveProject, exportPackage, newProject, switchProject, projects, idb, getProj: () => proj, saveMasterPNG, outFbos, housekeeping, getCtx: () => mainCtx, drawDomeWindow, perf, tick, scheduleFrame, bridge, slots, state, domeWin, attachDomeWindow, openDomeWindow, setShowMode, geom, cam, screenToDir, dirToScreen, layerUV, squareToQuad, invertH, dirToPlane, planeToDir };
+window.__dome = { live, fading, startScene, stepScene, addScene, setBlackout, undo, redo, hist, applyState, openProjectFile, saveProject, exportPackage, newProject, switchProject, projects, idb, getProj: () => proj, saveMasterPNG, outFbos, housekeeping, getCtx: () => mainCtx, drawDomeWindow, perf, tick, scheduleFrame, bridge, slots, state, domeWin, attachDomeWindow, openDomeWindow, setShowMode, geom, cam, screenToDir, dirToScreen, layerUV, squareToQuad, invertH, dirToPlane, planeToDir };
 })();
 </script>
 </body>
