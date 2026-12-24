@@ -7,7 +7,7 @@
 //   page → canvases in an invisible window (host) → IOSurface → Syphon servers
 // The host window opens the main window, not the other way round: Electron cannot give the pictures of an offscreen window
 // that was opened by a page to the GPU, and the page may only draw into windows it is related to.
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, session, shell, sharedTexture, systemPreferences, desktopCapturer } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, session, shell, sharedTexture, systemPreferences, desktopCapturer, screen } = require('electron');
 const dgram = require('node:dgram'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 
 const PAGE = [path.join(__dirname, 'index.html'), path.join(__dirname, '..', 'index.html')].find(f => fs.existsSync(f));   // packaged app / working copy
@@ -148,6 +148,8 @@ ipcMain.on('dome', (e, text) => {
   else if (m.cmd === 'out_stop') stopOutput(id);
   else if (m.cmd === 'osc_start') { if (Number.isInteger(m.port) && m.port >= 1024 && m.port <= 65535) startOsc({ port: m.port, net: !!m.net }); }
   else if (m.cmd === 'osc_stop') stopOsc();
+  else if (m.cmd === 'hello') { menu(m.lang === 'de'); sendDisplays(); sendJSON({ type: 'fullscreen', on: win.isFullScreen() }); }
+  else if (m.cmd === 'dome_fullscreen') domeFullscreen(m.display);
 });
 function resetPage() {   // the page is (re)loaded or closed: it subscribes to everything again itself
   for (const slot of [...subs.keys()]) unsubscribe(slot);
@@ -160,6 +162,7 @@ const openLink = url => { if (/^https:\/\//.test(url)) shell.openExternal(url); 
 const DOME_WINDOW = { minWidth: 100, minHeight: 100, title: 'HOPE Dome Sim', backgroundColor: '#000000', webPreferences: { preload: undefined, backgroundThrottling: false } };
 const WINDOW = {
   width: 1500, height: 950, minWidth: 900, minHeight: 600, title: 'HOPE Dome Sim', backgroundColor: '#0b0d14',
+  titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 },   // the top bar of the page is the title bar
   webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false },   // the outputs keep running when the window is covered
 };
 function createWindows() {
@@ -172,6 +175,24 @@ function createWindows() {
   host.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: WINDOW }));
   host.webContents.on('did-create-window', setupWindow);
   host.loadURL(ORIGIN + '/host.html');
+}
+/* ───── Domemaster window on another display ───── */
+let domeWin = null;
+function sendDisplays() {   // all displays except the one with the main window
+  if (!win || win.isDestroyed()) return;
+  const own = screen.getDisplayMatching(win.getBounds()).id;
+  sendJSON({ type: 'displays', list: screen.getAllDisplays().filter(d => d.id !== own)
+    .map(d => ({ id: d.id, name: d.label || 'Display', w: Math.round(d.size.width * d.scaleFactor), h: Math.round(d.size.height * d.scaleFactor) })) });
+}
+function domeFullscreen(id) {
+  const w = domeWin, d = screen.getAllDisplays().find(x => x.id === id);
+  if (!w || w.isDestroyed() || !d) return;
+  const go = () => {
+    if (w.isDestroyed()) return;
+    w.setBounds(d.workArea);
+    w.webContents.executeJavaScript('document.documentElement.requestFullscreen()', true).catch(() => {});   // the same as F in that window
+  };
+  if (w.isFullScreen()) { w.once('leave-full-screen', () => setTimeout(go, 100)); w.webContents.executeJavaScript('document.exitFullscreen()').catch(() => w.setFullScreen(false)); } else go();
 }
 function askClose() {
   const de = app.getLocale().startsWith('de');
@@ -187,6 +208,9 @@ function setupWindow(w) {
     if (url && url !== 'about:blank') { openLink(url); return { action: 'deny' }; }
     return { action: 'allow', overrideBrowserWindowOptions: { ...DOME_WINDOW } };
   });
+  wc.on('did-create-window', w => { domeWin = w; w.on('closed', () => { if (domeWin === w) domeWin = null; }); });
+  for (const [ev, on] of [['enter-full-screen', true], ['leave-full-screen', false]]) win.on(ev, () => { sendJSON({ type: 'fullscreen', on }); sendDisplays(); });
+  win.on('moved', sendDisplays);
   wc.on('will-navigate', (e, url) => { if (!url.startsWith(ORIGIN + '/')) { e.preventDefault(); openLink(url); } });
   wc.on('did-start-navigation', d => { if (d.isMainFrame && !d.isSameDocument) resetPage(); });
   // While something is being shown or sent: ask first. When closing, without stopping the outputs meanwhile.
@@ -200,14 +224,38 @@ function setupWindow(w) {
   wc.on('will-prevent-unload', e => { if (closing || dialog.showMessageBoxSync(win, askClose()) === 0) e.preventDefault(); });
   win.on('closed', () => { resetPage(); win = null; for (const w of BrowserWindow.getAllWindows()) w.destroy(); });
 }
-function menu() {
+// Menu entries call the functions of the page (window.domeMenu). The page tells its language once it has loaded.
+function menu(de) {
+  const t = (en, german) => de ? german : en, line = { type: 'separator' };
+  const item = (label, key, accelerator) => ({ label, accelerator, click: () => { if (win) win.webContents.executeJavaScript(`window.domeMenu && domeMenu('${key}')`, true).catch(() => {}); } });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { role: 'appMenu' }, { role: 'editMenu' },
-    { label: 'View', submenu: [{ role: 'reload', accelerator: '' }, { role: 'togglefullscreen' }, { type: 'separator' }, { role: 'toggleDevTools' }] },
+    { label: app.name, submenu: [
+      { role: 'about' }, line, item(t('Settings …', 'Einstellungen …'), 'prefs', 'Cmd+,'), line,
+      { role: 'services' }, line, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, line, { role: 'quit' }] },
+    { label: t('File', 'Ablage'), submenu: [
+      item(t('New project', 'Neues Projekt'), 'new', 'Cmd+N'), item(t('Open …', 'Öffnen …'), 'open', 'Cmd+O'), line,
+      item(t('Save', 'Sichern'), 'save', 'Cmd+S'), item(t('Save as …', 'Sichern unter …'), 'saveAs', 'Shift+Cmd+S'), line,
+      item(t('Export with media …', 'Export mit Medien …'), 'export'), item(t('Save domemaster as PNG', 'Domemaster als PNG sichern'), 'png')] },
+    { label: t('Edit', 'Bearbeiten'), submenu: [
+      item(t('Undo', 'Widerrufen'), 'undo', 'Cmd+Z'), item(t('Redo', 'Wiederholen'), 'redo', 'Shift+Cmd+Z'), line,
+      { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { label: t('View', 'Darstellung'), submenu: [
+      item(t('Inside', 'Innen'), 'inside'), item(t('Outside', 'Außen'), 'outside'), item('Domemaster', 'master'), line,
+      item(t('Show / hide layers', 'Ebenen ein-/ausblenden'), 'left', 'Alt+Cmd+1'), item(t('Show / hide settings column', 'Einstellungsspalte ein-/ausblenden'), 'right', 'Alt+Cmd+2'),
+      item(t('Show / hide frames and names', 'Rahmen und Namen ein-/ausblenden'), 'frames'), item(t('Show / hide grid', 'Raster ein-/ausblenden'), 'grid'), line,
+      { label: t('Fullscreen on / off', 'Vollbild ein/aus'), accelerator: 'Ctrl+Cmd+F', click: () => { if (win) win.setFullScreen(!win.isFullScreen()); } }] },
+    { label: 'Show', submenu: [
+      item(t('Open external window', 'Externes Fenster öffnen'), 'window', 'Cmd+D'), line,
+      item(t('Save look as scene', 'Als Szene sichern'), 'addScene'), item(t('Next scene', 'Nächste Szene'), 'next'), item(t('Previous scene', 'Vorige Szene'), 'prev'), line,
+      item('Blackout', 'blackout'), item(t('Show mode on / off', 'Show-Modus ein/aus'), 'show')] },
     { role: 'windowMenu' },
-    { role: 'help', submenu: [{ label: 'HOPE Dome Sim on GitHub', click: () => openLink('https://github.com/sonarkon/Dome-Sim') }] },
+    { role: 'help', submenu: [
+      item(t('All controls and keys', 'Alle Bedienungen und Tasten'), 'help'), { label: t('HOPE Dome Sim on GitHub', 'HOPE Dome Sim auf GitHub'), click: () => openLink('https://github.com/sonarkon/Dome-Sim') }, line,
+      { role: 'reload', accelerator: '' }, { role: 'toggleDevTools' }] },
   ]));
 }
+// macOS would add its own fullscreen entry to the View menu; the role “togglefullscreen” even appears twice (Fn+F, Ctrl+Cmd+F)
+systemPreferences.setUserDefault('NSFullScreenMenuItemEverywhere', 'boolean', false);
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'dome', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -232,6 +280,7 @@ else {
     }, { useSystemPicker: true });
     if (!native.init(onFrame, onPublished)) console.error('No Metal device');
     setInterval(() => sendServers(false), 800);
-    menu(); createWindows();
+    menu(app.getLocale().startsWith('de')); createWindows();
+    for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, sendDisplays);
   });
 }

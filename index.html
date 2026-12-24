@@ -23,33 +23,81 @@
 <style>
 :root{--bg:#0c0d10;--panel:#14161b;--card:#1a1d24;--line:#272b35;--fg:#e7e9ee;--dim:#8a91a0;--a:#ff9a3c;--b:#3cc8ff;--acc:#8aa4ff}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:12px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;overflow:hidden}
-#app{display:grid;grid-template-columns:auto minmax(0,1fr) auto;height:100%}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:12px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+input,details{user-select:text;-webkit-user-select:text}
+#app{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr);height:100%}
 #app.noL #panelL,#app.noR #panelR{display:none}
-#panelL{grid-column:1;grid-row:1}
-#stage{grid-column:2;grid-row:1}
-#panelR{grid-column:3;grid-row:1}
+#topbar{grid-column:1/-1;grid-row:1}
+#panelL{grid-column:1;grid-row:2}
+#stage{grid-column:2;grid-row:2}
+#panelR{grid-column:3;grid-row:2}
 #stage{position:relative;min-width:0;overflow:hidden;background:#050608}
 #gl,#ov{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
 #ov{touch-action:none;cursor:grab}
 #ov.grabbing{cursor:grabbing}
-#views{position:absolute;left:12px;top:12px;display:flex;gap:2px;background:rgba(20,22,27,.85);border:1px solid var(--line);border-radius:8px;padding:3px;backdrop-filter:blur(8px)}
-#views button{background:none;border:0;color:var(--dim);padding:5px 10px;border-radius:6px;font:inherit;cursor:pointer}
-#views button.on{background:var(--acc);color:#0b0d14;font-weight:600}
-#views kbd{opacity:.55;font:inherit;margin-left:4px}
-#views .sep{width:1px;background:var(--line);margin:3px 4px}
-#views button#uiToggle,#views button#showToggle{display:grid;place-items:center;padding:5px 8px}
-#views button#gridToggle{display:grid;place-items:center;padding:5px 8px;color:var(--dim)}
-#views button#gridToggle.on{color:var(--fg)}
-#views #gridAmt{width:64px;margin:0 6px 0 0;accent-color:var(--acc);align-self:center}
-#views #gridAmt:disabled{opacity:.3}
-#views button#showToggle{color:var(--dim)}
-#views button#showToggle.on{background:var(--acc);color:#0b0d14}
-#views button#uiToggle.on{background:none;color:var(--fg);font-weight:400}
-#views button#uiToggle:not(.on){color:var(--dim)}
+/* top bar */
+#topbar{display:flex;align-items:center;gap:8px;height:46px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line);white-space:nowrap}
+#topbar .grow{flex:1 1 0;min-width:0}
+#topbar .brand{font-size:14px;letter-spacing:.02em;margin:0 4px 0 2px}
+#topbar .brand b{letter-spacing:.14em;margin-right:4px}
+#projName{width:190px;min-width:70px;flex:0 1 190px;background:none;color:var(--fg);border:1px solid transparent;border-radius:7px;padding:5px 8px;font:inherit;font-size:13px;text-overflow:ellipsis}
+#projName:hover{border-color:var(--line)}
+#projName:focus{outline:none;border-color:var(--acc);background:var(--card)}
+#projName::placeholder{color:var(--dim)}
+.tb{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;min-width:30px;padding:0 8px;background:none;color:var(--dim);border:1px solid transparent;border-radius:7px;font:inherit;cursor:pointer}
+.tb svg{display:block;width:16px;height:16px;flex:none}
+.tb:hover{color:var(--fg);background:#ffffff0f}
+.tb.on{color:var(--fg)}
+.tb.framed{color:var(--fg);border-color:var(--line);background:var(--card)}
+.tb.framed:hover{border-color:var(--acc)}
+.tb.framed.on{background:var(--acc);border-color:var(--acc);color:#0b0d14;font-weight:600}
+#blackBtn.on{background:#ff6b6b;border-color:#ff6b6b}
+.seg{flex:none;display:flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.seg button{background:none;border:0;color:var(--dim);padding:4px 11px;border-radius:6px;font:inherit;cursor:pointer}
+.seg button:hover{color:var(--fg)}
+.seg button.on{background:var(--acc);color:#0b0d14;font-weight:600}
+#gridAmt{width:64px}
+#gridAmt:disabled{opacity:.3}
 #uiToggle .slash{display:none}
-#uiToggle:not(.on) .slash{display:block;stroke:var(--acc)}
-#hint{position:absolute;left:12px;bottom:10px;color:var(--dim);font-size:11px;background:rgba(12,13,16,.7);padding:4px 8px;border-radius:6px;pointer-events:none;max-width:calc(100% - 190px)}
+#uiToggle:not(.on) .slash{display:block}
+body.native #topbar{-webkit-app-region:drag}
+body.native:not(.fs) #topbar{padding-left:84px}
+body.native #topbar>:not(.grow):not(.brand){-webkit-app-region:no-drag}
+@media (max-width:1240px){#topbar .brand span{display:none}#gridAmt{display:none}}
+@media (max-width:1040px){#topbar .lbl{display:none}#topbar .brand{display:none}}
+/* column width: drag the edge */
+.rs{position:absolute;top:0;bottom:0;width:9px;cursor:col-resize;z-index:5;touch-action:none}
+.rs::after{content:"";position:absolute;top:0;bottom:0;width:2px;background:var(--acc);opacity:0;transition:opacity .12s}
+.rs:hover::after,.rs.drag::after{opacity:1}
+#rsL{left:0}#rsL::after{left:0}
+#rsR{right:0}#rsR::after{right:0}
+/* overlays: overview of all controls, settings */
+.overlay{position:fixed;inset:46px 0 0;z-index:20;display:grid;place-items:center;background:rgba(5,6,8,.6);padding:20px}
+.overlay[hidden]{display:none}
+.overlay>div{max-width:720px;max-height:100%;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 22px 18px;box-shadow:0 16px 50px rgba(0,0,0,.6)}
+.overlay h3{margin:0 0 10px;font-size:14px}
+.overlay .cols{display:grid;grid-template-columns:1fr 1fr;gap:0 34px}
+.overlay h4{margin:10px 0 4px}
+#prefs>div{width:min(540px,100%)}
+#prefs h4{margin:16px 0 6px}
+#prefs .row.two{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+.overlay .close{float:right;margin:-5px -10px 0 0}
+.overlay dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0}
+.overlay dt{color:var(--fg);font-weight:600;white-space:nowrap}
+.overlay dd{margin:0;color:var(--dim)}
+/* tabs */
+.tabbar{display:flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.tabbar button{flex:1 1 auto;background:none;border:0;border-radius:6px;padding:5px 4px;color:var(--dim);font:inherit;cursor:pointer}
+.tabbar button:hover{color:var(--fg)}
+.tabbar button.on{background:#ffffff17;color:var(--fg);font-weight:600}
+.tabbar button.live::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#7ee07a;margin-left:5px;vertical-align:1px}
+.tabhead{position:sticky;top:0;z-index:3;background:var(--panel);padding:10px 0 6px}
+.card .tabbar{margin:8px 0 6px}
+/* help texts on demand */
+.q{flex:none;display:inline-grid;place-items:center;width:15px;height:15px;margin-left:auto;border:1px solid currentColor;border-radius:50%;font:600 9.5px/1 -apple-system,sans-serif;letter-spacing:0;color:var(--dim);cursor:pointer;opacity:.7}
+.q:hover,.q.on{color:var(--acc);opacity:1}
+.helptext{color:var(--dim);font-size:11px;border-left:2px solid var(--acc);padding:2px 0 2px 9px;margin:2px 0 8px}
+#hint{position:absolute;left:12px;bottom:10px;color:var(--dim);font-size:11px;background:rgba(12,13,16,.7);padding:4px 8px;border-radius:6px;pointer-events:none;max-width:calc(100% - 190px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #fps{position:absolute;right:12px;bottom:10px;color:var(--dim);font:11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;background:rgba(12,13,16,.7);padding:4px 8px;border-radius:6px;pointer-events:none;text-align:right;font-variant-numeric:tabular-nums;white-space:pre}
 #fps b{color:var(--fg);font-weight:600}
 #fps .warn{color:#ffb454}
@@ -71,12 +119,12 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:12px/1.
 .nameedit{flex:1;min-width:0;background:var(--card);color:var(--fg);border:1px solid var(--acc);border-radius:5px;padding:4px 6px;font:inherit}
 #nogl{position:absolute;inset:0;display:grid;place-items:center;font-size:15px}
 #nogl[hidden]{display:none}
-aside{overflow-y:auto;background:var(--panel);padding:10px 14px 40px}
+aside{overflow-y:auto;background:var(--panel);padding:0 14px 24px}
 #panelL{width:330px;border-right:1px solid var(--line)}
 #panelR{width:340px;border-left:1px solid var(--line);display:flex;flex-direction:column}
 #panelR>*{flex:none}
-#panelR>.presetbar{padding:2px 0 8px;border-bottom:1px solid var(--line)}
-#panelR>.presetbar .presetlabel,.seclabel{color:var(--dim);font:600 11px/1.4 inherit;letter-spacing:.08em;text-transform:uppercase;padding:8px 2px 4px}
+#panelL>.staticsec:first-child{padding-top:4px}
+.seclabel{color:var(--dim);font:600 11px/1.4 inherit;letter-spacing:.08em;text-transform:uppercase;padding:8px 2px 4px}
 .seclabel .undo{float:right;display:inline-flex;gap:2px;margin:-3px 0}
 .undo button{background:none;border:0;color:var(--fg);cursor:pointer;padding:3px 5px;border-radius:5px}
 .undo button:hover{background:#ffffff14}
@@ -85,20 +133,16 @@ aside{overflow-y:auto;background:var(--panel);padding:10px 14px 40px}
 body.filedrop #stage::after{content:"";position:absolute;inset:6px;border:2px dashed var(--acc);border-radius:10px;pointer-events:none}
 .staticsec{border-top:1px solid var(--line);padding-bottom:6px}
 .staticsec:first-of-type{border-top:0}
-#panelR>.presetbar .btns{margin:4px 0 0}
-#panelR>.credits{margin-top:auto;padding:14px 2px 0;border-top:1px solid var(--line);font-size:11px;line-height:1.65;color:var(--dim)}
-#panelR>.credits a{color:inherit}
-#panelR>.credits b{color:var(--fg);font-weight:600}
+#panelR .credits{margin-top:14px;padding:12px 2px 0;border-top:1px solid var(--line);font-size:11px;line-height:1.65;color:var(--dim)}
+#panelR .credits a{color:inherit}
+#panelR .credits b{color:var(--fg);font-weight:600}
 body.demo #fps{display:none}
-body.demo-popup #views,body.demo-popup .edge,body.demo-popup #hint{display:none}
-.edge{position:absolute;top:50%;transform:translateY(-50%);width:15px;height:54px;border:1px solid var(--line);background:rgba(20,22,27,.82);color:var(--dim);cursor:pointer;z-index:5;padding:0;font:inherit;font-size:14px;line-height:1}
-.edge:hover{color:var(--fg)}
-#toggleL{left:0;border-radius:0 8px 8px 0;border-left:0}
-#toggleR{right:0;border-radius:8px 0 0 8px;border-right:0}
+body.demo-popup #topbar,body.demo-popup .rs,body.demo-popup #hint{display:none}
 .sec{border-top:1px solid var(--line)}
 .sec:first-of-type{border-top:0}
 .sechead{display:flex;width:100%;align-items:center;gap:8px;background:none;border:0;color:var(--dim);font:600 11px/1.4 inherit;letter-spacing:.08em;text-transform:uppercase;padding:11px 2px 9px;cursor:pointer;text-align:left}
 .sechead:hover{color:var(--fg)}
+button:focus-visible,select:focus-visible,.q:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .chev{flex:none;width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin:-3px 3px 0 1px;transition:transform .12s}
 .sec.closed>.sechead .chev{transform:rotate(-45deg);margin:0 3px 0 1px}
 .sec.closed>.secbody{display:none}
@@ -115,18 +159,19 @@ body.demo-popup #views,body.demo-popup .edge,body.demo-popup #hint{display:none}
 .lrow.drop-below{box-shadow:0 2px 0 0 var(--acc)}
 body.dnd,body.dnd *{cursor:grabbing!important}
 .lrow .ib.on{color:var(--acc)}
-aside .projname{width:100%;margin:2px 0 8px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:6px 9px;font:inherit;font-size:13px;font-weight:600}
-aside .projname::placeholder{color:var(--dim);font-weight:400}
-aside .projname:focus{outline:none;border-color:var(--acc)}
-aside .brand{font-size:15px;letter-spacing:.02em;margin:2px 0 4px;color:var(--fg)}
-aside .brand b{letter-spacing:.14em;margin-right:4px}
 h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:18px 0 8px;font-weight:600}
 h2:first-child{margin-top:2px}
 h4{margin:12px 0 6px;font-size:11px;color:var(--dim);font-weight:600}
-.row{display:grid;grid-template-columns:96px 1fr 46px;gap:8px;align-items:center;margin:4px 0}
-.row.two{grid-template-columns:96px 1fr}
+.row{display:grid;grid-template-columns:minmax(112px,36%) 1fr 48px;gap:8px;align-items:center;margin:4px 0}
+.row.two{grid-template-columns:minmax(112px,36%) 1fr}
 .row label{color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.row .val{text-align:right;color:var(--dim);font-variant-numeric:tabular-nums}
+.row .val{text-align:right;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap;border-radius:4px;padding:1px 3px;margin-right:-3px}
+.row .val.ed{cursor:text}
+.row .val.ed:hover{color:var(--fg);background:#ffffff14}
+.row input.valin{width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--acc);border-radius:4px;padding:0 3px;font:inherit;text-align:right;outline:none}
+.txtin{width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font:inherit}
+.txtin:focus{outline:none;border-color:var(--acc)}
+.group{border-left:2px solid var(--line);padding-left:10px;margin:2px 0 8px 5px}
 input[type=range]{width:100%;accent-color:var(--acc);margin:0}
 select,button.btn,input[type=file]{width:100%;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font:inherit}
 button.btn{cursor:pointer}
@@ -135,8 +180,6 @@ button.btn:hover{border-color:var(--acc)}
 .btns button.btn{width:auto;flex:1 1 auto}
 .notice{border-left:3px solid var(--acc);background:#8aa4ff14;padding:7px 10px;border-radius:0 6px 6px 0;color:var(--fg)}
 .offline-only>*:not(.notice):not(details){opacity:.4;pointer-events:none}
-.row2sel{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0}
-.mini{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--dim)}
 .chips{display:flex;gap:6px;margin:6px 0}
 .chip{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--dim);cursor:pointer;font:inherit;font-size:12px}
 .chip:hover{border-color:var(--acc)}
@@ -149,11 +192,6 @@ button.btn.primary{background:var(--acc);color:#0b0d14;border-color:var(--acc);f
 .btns.icons button.btn{display:grid;place-items:center;padding:5px 0;flex:1 1 0}
 .btns.icons button.btn svg{width:20px;height:18px;display:block}
 .btns.icons button.btn.on{border-color:var(--acc);color:var(--acc)}
-.tabs{display:flex;gap:6px;margin-bottom:8px}
-.tabs button{flex:1;padding:7px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--dim);font:inherit;font-weight:600;cursor:pointer}
-.tabs button.on{color:#0b0d14}
-.tabs button[data-i="0"].on{background:var(--a);border-color:var(--a)}
-.tabs button[data-i="1"].on{background:var(--b);border-color:var(--b)}
 .card{display:none;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 12px 12px}
 .card.on{display:block}
 .status{color:var(--dim);font-size:11px;margin:4px 0 2px;min-height:15px}
@@ -173,11 +211,6 @@ button.btn.primary{background:var(--acc);color:#0b0d14;border-color:var(--acc);f
 .lrow .bot select{padding:2px 4px;font-size:11px}
 .lrow .bot .v{text-align:right;color:var(--dim);font-variant-numeric:tabular-nums}
 .lrow.locked .nm::after{content:var(--t-locked," · locked");color:var(--dim);font-weight:400}
-aside .langsw{float:right;display:inline-flex;gap:2px;margin-top:1px}
-aside .langsw button{background:none;border:1px solid var(--line);color:var(--dim);font:600 10px/1 inherit;letter-spacing:.06em;padding:4px 6px;border-radius:5px;cursor:pointer}
-aside .langsw button.on{background:var(--acc);border-color:var(--acc);color:#0b0d14}
-aside .credit{font-size:10.5px;color:var(--dim);margin:0 0 6px;letter-spacing:.02em}
-aside .credit a{color:inherit}
 .card.locked .lockable{opacity:.45;pointer-events:none}
 details{border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-top:10px;color:var(--dim)}
 details summary{cursor:pointer;color:var(--fg)}
@@ -188,45 +221,52 @@ details p{padding:0}
 </head>
 <body>
 <div id="app">
+  <header id="topbar">
+    <button id="toggleL" class="tb" title="Show / hide the layers · [" aria-label="Show / hide the layers"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.8"/><path d="M6 2.8v10.4"/></svg></button>
+    <div class="brand"><b>HOPE</b><span> Dome Sim</span></div>
+    <input id="projName" type="text" maxlength="80" spellcheck="false" placeholder="Project name" aria-label="Project name">
+    <span class="grow"></span>
+    <div id="views" class="seg">
+      <button data-v="inside" title="View from the seat · 1">Inside</button>
+      <button data-v="outside" title="Dome from outside · 2">Outside</button>
+      <button data-v="master" title="Flat domemaster · 3">Domemaster</button>
+    </div>
+    <button id="uiToggle" class="tb" title="Show / hide frames, corner handles and names · R" aria-label="Show / hide frames, corner handles and names">
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="0.5"/><g fill="currentColor" stroke="none"><rect x="1.6" y="1.6" width="3.6" height="3.6" rx="0.6"/><rect x="10.8" y="1.6" width="3.6" height="3.6" rx="0.6"/><rect x="1.6" y="10.8" width="3.6" height="3.6" rx="0.6"/><rect x="10.8" y="10.8" width="3.6" height="3.6" rx="0.6"/></g><path class="slash" d="M1.5 14.5 L14.5 1.5" stroke-width="1.6"/></svg>
+    </button>
+    <button id="gridToggle" class="tb" title="Show / hide grid · G" aria-label="Show / hide grid">
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2v12M3.6 4.6c2.8 1.2 6 1.2 8.8 0M3.6 11.4c2.8-1.2 6-1.2 8.8 0"/></svg>
+    </button>
+    <input id="gridAmt" type="range" min="0.05" max="1" step="0.01" title="Grid strength" aria-label="Grid strength">
+    <span class="grow"></span>
+    <button id="blackBtn" class="tb framed" title="Fade everything to black and back · B" aria-label="Blackout">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="8" cy="8" r="5.6"/><path d="M8 2.4a5.6 5.6 0 0 1 0 11.2z" fill="currentColor"/></svg><span class="lbl">Blackout</span>
+    </button>
+    <button id="winBtn" class="tb framed" title="Domemaster in its own window, for the projector or an external monitor · D" aria-label="External window">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="2.6" width="12.4" height="8.6" rx="1.4"/><path d="M5.4 13.6h5.2M8 11.2v2.4M7 8.4l3-3M7.8 5.4H10v2.2"/></svg><span class="lbl">External window</span>
+    </button>
+    <button id="helpBtn" class="tb" title="All controls and keys · ?" aria-label="All controls and keys">?</button>
+    <button id="prefsBtn" class="tb" title="Settings: language, performance, OSC · Cmd/Ctrl+," aria-label="Settings">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M2 4.6h6.2M12.2 4.6H14M2 11.4h1.8M7.8 11.4H14"/><circle cx="10.2" cy="4.6" r="1.9"/><circle cx="5.8" cy="11.4" r="1.9"/></svg>
+    </button>
+    <button id="toggleR" class="tb" title="Show / hide the settings · ]" aria-label="Show / hide the settings"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.8"/><path d="M10 2.8v10.4"/></svg></button>
+  </header>
   <aside id="panelL"></aside>
   <div id="stage">
     <canvas id="gl"></canvas>
     <canvas id="ov"></canvas>
-    <div id="views">
-      <button data-v="inside">Inside<kbd>1</kbd></button>
-      <button data-v="outside">Outside<kbd>2</kbd></button>
-      <button data-v="master">Domemaster<kbd>3</kbd></button>
-      <span class="sep"></span>
-      <button id="showToggle" title="Show mode: throttle the local preview so the Syphon output gets more GPU · S" aria-label="Show mode">
-        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
-          <path d="M2.2 11.5a5.8 5.8 0 1 1 11.6 0"/><path d="M8 11.5 L11 6.5"/><circle cx="8" cy="11.5" r="1" fill="currentColor" stroke="none"/>
-        </svg>
-      </button>
-      <button id="uiToggle" title="Show / hide controls (frames, corner handles, labels) · R" aria-label="Show / hide controls">
-        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-          <rect x="3.5" y="3.5" width="9" height="9" rx="0.5"/>
-          <g fill="currentColor" stroke="none"><rect x="1.6" y="1.6" width="3.6" height="3.6" rx="0.6"/><rect x="10.8" y="1.6" width="3.6" height="3.6" rx="0.6"/><rect x="1.6" y="10.8" width="3.6" height="3.6" rx="0.6"/><rect x="10.8" y="10.8" width="3.6" height="3.6" rx="0.6"/></g>
-          <path class="slash" d="M1.5 14.5 L14.5 1.5" stroke-width="1.6"/>
-        </svg>
-      </button>
-      <span class="sep"></span>
-      <input id="gridAmt" type="range" min="0.05" max="1" step="0.01" title="Grid strength" aria-label="Grid strength">
-      <button id="gridToggle" title="Show / hide grid · G" aria-label="Show / hide grid">
-        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true">
-          <circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2v12M3.6 4.6c2.8 1.2 6 1.2 8.8 0M3.6 11.4c2.8-1.2 6-1.2 8.8 0"/>
-        </svg>
-      </button>
-    </div>
     <div id="hint"></div>
     <div id="fps"></div>
     <div id="toast" role="status"></div>
-    <button id="toggleL" class="edge" title="Collapse / expand layers ([)" aria-label="Collapse / expand layers">‹</button>
-    <button id="toggleR" class="edge" title="Collapse / expand output &amp; view (])" aria-label="Collapse / expand output">›</button>
+    <div id="rsL" class="rs" title="Drag: width · double-click: normal width"></div>
+    <div id="rsR" class="rs" title="Drag: width · double-click: normal width"></div>
     <div id="nogl" hidden>WebGL2 is not available in this browser.</div>
   </div>
   <aside id="panelR"></aside>
 </div>
 
+<div id="help" class="overlay" hidden></div>
+<div id="prefs" class="overlay" hidden></div>
 <script>
 (() => {
 'use strict';
@@ -270,6 +310,40 @@ const DE = {
   '16:9 rectangle': '16:9 Rechteck', '2:1 panorama (equirect)': '2:1 Panorama (Equirect)', '1:1 domemaster (fisheye)': '1:1 Domemaster (Fisheye)',
   'Syphon server': 'Syphon-Server', '— choose server —': '— Server wählen —', '— bridge not connected —': '— Brücke nicht verbunden —',
   'Transfer': 'Übertragung', '960 px wide': '960 px breit', '1280 px wide': '1280 px breit', '1920 px wide': '1920 px breit', '2560 px wide': '2560 px breit',
+  'Show / hide the layers · [': 'Ebenen ein-/ausblenden · [', 'Show / hide the layers': 'Ebenen ein-/ausblenden',
+  'Show / hide the settings · ]': 'Einstellungen ein-/ausblenden · ]', 'Show / hide the settings': 'Einstellungen ein-/ausblenden',
+  'View from the seat · 1': 'Blick vom Sitzplatz · 1', 'Dome from outside · 2': 'Kuppel von außen · 2', 'Flat domemaster · 3': 'Flacher Domemaster · 3',
+  'Show / hide frames, corner handles and names · R': 'Rahmen, Eckpunkte und Namen ein-/ausblenden · R', 'Show / hide frames, corner handles and names': 'Rahmen, Eckpunkte und Namen ein-/ausblenden',
+  'Settings: language, performance, OSC · Cmd/Ctrl+,': 'Einstellungen: Sprache, Leistung, OSC · Cmd/Strg+,', 'Settings': 'Einstellungen', 'settings': 'Einstellungen', 'Close': 'Schließen',
+  'They belong to this computer and apply to all projects.': 'Sie gehören zu diesem Rechner und gelten für alle Projekte.', 'General': 'Allgemein', 'Performance': 'Leistung',
+  'Changing the language reloads the page and interrupts running outputs. Continue?': 'Beim Sprachwechsel wird die Seite neu geladen und laufende Ausgaben werden unterbrochen. Fortfahren?',
+  'Lower values relieve the graphics chip. The preview values only apply in show mode; outputs and the external window keep their own size and rate.':
+    'Kleinere Werte entlasten die Grafikkarte. Die Vorschau-Werte gelten nur im Show-Modus; Ausgaben und externes Fenster behalten ihre eigene Größe und Rate.',
+  'External window: rate': 'Externes Fenster: Rate', 'External window: max. size': 'Externes Fenster: max. Größe', 'Syphon output: rate': 'Syphon-Ausgabe: Rate',
+  'Preview in show mode: rate': 'Vorschau im Show-Modus: Rate', 'Preview in show mode: size': 'Vorschau im Show-Modus: Größe', 'Rates and resolution …': 'Raten und Auflösung …',
+  'External window': 'Externes Fenster', 'Domemaster in its own window, for the projector or an external monitor · D': 'Domemaster in eigenem Fenster, für Projektor oder externen Monitor · D',
+  'All controls and keys · ?': 'Alle Bedienungen und Tasten · ?', 'All controls and keys': 'Alle Bedienungen und Tasten',
+  'Drag: width · double-click: normal width': 'Ziehen: Breite · Doppelklick: normale Breite',
+  'Explanation': 'Erklärung', 'double-click: default': 'Doppelklick: Standardwert', 'Click to type a number': 'Klicken, um eine Zahl einzugeben',
+  'Placement': 'Position', 'Edges': 'Ränder', 'Distortion': 'Verzerrung', 'Soft edges': 'Weiche Ränder', 'Dome': 'Kuppel', 'Output': 'Ausgabe',
+  'Audience': 'Publikum', 'View': 'Ansicht', 'Content and grid': 'Inhalt und Raster', 'Open window': 'Fenster öffnen', 'Close window': 'Fenster schließen',
+  'Fullscreen on “{0}” ({1} × {2})': 'Vollbild auf „{0}“ ({1} × {2})',
+  'Shows the domemaster in its own window. Drag it to the projector or the external monitor; double-click or F = fullscreen, Esc = back. Key D opens it too. Independent of show mode.':
+    'Zeigt den Domemaster in einem eigenen Fenster. Auf den Projektor oder externen Monitor ziehen; Doppelklick oder F = Vollbild, Esc = zurück. Taste D öffnet es ebenfalls. Unabhängig vom Show-Modus.',
+  'A scene remembers how all layers look and where they are, not their sources. Keys: Shift+1 … 9 = scene, N / P = next / previous, B = blackout.':
+    'Eine Szene merkt sich Aussehen und Lage aller Layer, nicht ihre Quellen. Tasten: Umschalt+1 … 9 = Szene, N / P = nächste / vorige, B = Blackout.',
+  'Show mode on: preview throttled': 'Show-Modus an: Vorschau gedrosselt', 'Show mode off': 'Show-Modus aus',
+  'Frames hidden · R: show again · ?: all controls': 'Rahmen ausgeblendet · R: wieder zeigen · ?: alle Bedienungen',
+  'Drag layers and corners · bottom = front · ?: all controls': 'Layer und Ecken ziehen · unten = vorne · ?: alle Bedienungen',
+  'Drag: look around · two fingers: move · pinch: zoom · ?: all controls': 'Ziehen: umsehen · zwei Finger: bewegen · Pinch: Zoom · ?: alle Bedienungen',
+  'Drag: orbit · drag the yellow seat · ?: all controls': 'Ziehen: umkreisen · gelben Sitz ziehen · ?: alle Bedienungen',
+  'Show': 'Show', 'Window': 'Fenster', 'Sliders': 'Regler', 'Drag': 'Ziehen', 'look around / orbit': 'umsehen / umkreisen',
+  'Two fingers ↑↓ / ←→': 'Zwei Finger ↑↓ / ←→', 'eye height / walk around the dome': 'Augenhöhe / um die Kuppel gehen', 'Cmd + two fingers ↑↓': 'Cmd + zwei Finger ↑↓', 'seat distance': 'Sitzabstand',
+  'Pinch, + / −': 'Pinch, + / −', 'zoom': 'Zoom', 'inside, outside, domemaster': 'innen, außen, Domemaster', 'Drag surface': 'Fläche ziehen', 'move': 'verschieben',
+  'Drag corners': 'Ecken ziehen', 'perspective': 'Perspektive', 'Alt + scroll': 'Alt + Scrollen', 'scale': 'skalieren', 'next layer': 'nächster Layer', 'undo, with Shift: redo': 'rückgängig, mit Umschalt: wiederholen',
+  'Shift + 1 … 9': 'Umschalt + 1 … 9', 'start scene': 'Szene starten', 'next / previous scene': 'nächste / vorige Szene', 'blackout': 'Blackout', 'external window': 'externes Fenster', 'show mode': 'Show-Modus',
+  'left / right column': 'linke / rechte Spalte', 'both columns': 'beide Spalten', 'frames and names': 'Rahmen und Namen', 'grid': 'Raster', 'fullscreen': 'Vollbild',
+  'save as a file': 'als Datei speichern', 'Click the number': 'Zahl anklicken', 'type a value': 'Wert eintippen', 'Double-click the name': 'Name doppelklicken', 'default value': 'Standardwert',
   'OSC input': 'OSC-Eingang', 'Receive OSC': 'OSC empfangen', 'From this computer': 'Von diesem Rechner', 'From the network': 'Aus dem Netzwerk', 'UDP port': 'UDP-Port',
   'Listening: {0}, port {1}': 'Empfang: {0}, Port {1}', 'Port {0} cannot be used (taken by another program?)': 'Port {0} ist nicht nutzbar (von einem anderen Programm belegt?)',
   'unknown or not possible': 'unbekannt oder nicht möglich',
@@ -281,7 +355,6 @@ const DE = {
   'Replace this scene with the current look': 'Szene durch den aktuellen Stand ersetzen', 'Delete scene (can be undone)': 'Szene löschen (rückgängig machbar)',
   'Fade everything to black and back · B': 'Alles nach Schwarz und zurück blenden · B', 'Scene fade': 'Überblendung', 'Blackout fade': 'Blackout-Zeit',
   'Start videos anew when they appear': 'Videos beim Einblenden neu starten',
-  'Keys: Shift+1 … 9 = scene, N / P = next / previous, B = blackout': 'Tasten: Umschalt+1 … 9 = Szene, N / P = nächste / vorige, B = Blackout',
   'Alpha channel': 'Alphakanal', 'Off (opaque)': 'Aus (deckend)', 'On': 'An', 'On (straight alpha)': 'An (Straight Alpha)',
   'Original': 'Original', 'Refresh server list': 'Server-Liste aktualisieren',
   'Device': 'Gerät', 'Default camera': 'Standardkamera', '— load devices first —': '— zuerst „Geräte laden“ —',
@@ -289,7 +362,7 @@ const DE = {
   'Source crop': 'Zuschnitt der Quelle', 'Crop left': 'Links abschn.', 'Crop right': 'Rechts abschn.', 'Crop top': 'Oben abschn.', 'Crop bottom': 'Unten abschn.',
   'Whole image': 'Ganzes Bild', 'Left half': 'Linke Hälfte', 'Right half': 'Rechte Hälfte', 'Top half': 'Obere Hälfte', 'Bottom half': 'Untere Hälfte',
   'Flip horizontally': 'Horizontal spiegeln', 'Flip vertically': 'Vertikal spiegeln',
-  'Placement on dome': 'Platzierung auf der Kuppel', 'Mapping': 'Mapping',
+  'Mapping': 'Mapping',
   'Flat – screen in front of audience (quad)': 'Flach – Screen vor dem Publikum (Viereck)',
   'Quad in domemaster plane': 'Viereck in der Domemaster-Ebene', 'Quad in azimuth/elevation': 'Viereck in Azimut/Elevation',
   'Panorama band 360° (equirect)': 'Panorama-Band 360° (Equirect)', 'Full domemaster (1:1 fisheye)': 'Domemaster-Vollbild (1:1 Fisheye)',
@@ -299,9 +372,7 @@ const DE = {
   'Keystone vertical: + = narrower at top, − = wider at top. Keystone horizontal: + = right edge lower, − = left edge lower. Fine-tune with the corner handles in the viewport.':
     'Trapez vertikal: + = oben schmaler, − = oben breiter. Trapez horizontal: + = rechte Kante niedriger, − = linke Kante niedriger. Feinschliff über die Eckpunkte im Viewport.',
   'Reset distortion': 'Verzerrung zurücksetzen',
-  'Drag corners = perspective warp · drag surface = move · Alt+scroll = scale':
-    'Ecken ziehen = perspektivisch verzerren · Fläche ziehen = verschieben · Alt+Scrollen = skalieren',
-  'Appearance': 'Darstellung', 'Opacity': 'Deckkraft', 'Blend': 'Blend', 'Edge feather': 'Randweiche', 'Feather per side': 'Randweiche pro Seite',
+  'Blend': 'Blend', 'Edge feather': 'Randweiche', 'Feather per side': 'Randweiche pro Seite',
   'Left': 'Links', 'Right': 'Rechts', 'Top': 'Oben', 'Bottom': 'Unten', 'Falloff': 'Verlauf',
   'compact': 'kompakt', 'normal': 'normal', 'wide': 'weit',
   'Edge feather = width of the transition (100 % reaches the image center). Falloff = curve shape: compact keeps the image bright up to near the edge and fades quickly there, wide darkens gently over the whole edge zone.':
@@ -312,20 +383,18 @@ const DE = {
   'Stretch edge pixels': 'Rand-Pixel strecken', 'Fill with edge color (median)': 'Randfarbe füllen (Median)', 'Edge inset': 'Rand-Einzug',
   'For videos on a solid background: the edge is extended over the whole dome. “Edge color” uses the most common color of the image borders (robust against noise); “edge feather” blends the video softly into the background. “Edge inset” reads the color slightly further inside – needed when the source has a thin black border line.':
     'Für Videos vor einfarbigem Hintergrund: der Rand wird über die ganze Kuppel gezogen. „Randfarbe“ nimmt die häufigste Farbe der Bildränder (robust bei Rauschen); „Randweiche“ blendet das Video weich in den Hintergrund. „Rand-Einzug“ liest die Farbe etwas weiter innen – nötig, wenn die Quelle eine dünne schwarze Randlinie hat.',
-  'View & dome': 'Ansicht & Kuppel', 'Diameter': 'Durchmesser', 'Eye height': 'Augenhöhe', 'Dome rim': 'Kuppelrand', 'Dome tilt': 'Kuppelneigung', 'Rotate content': 'Inhalt drehen',
+  'Diameter': 'Durchmesser', 'Eye height': 'Augenhöhe', 'Dome rim': 'Kuppelrand', 'Dome tilt': 'Kuppelneigung', 'Rotate content': 'Inhalt drehen',
   'Dome rim at eye height': 'Kuppelrand auf Augenhöhe', 'Seat: distance': 'Sitz: Abstand', 'Seat: angle': 'Sitz: Winkel',
-  '(0=front)': '(0=vorn)', 'Lens (inside)': 'Linse (Innen)', 'Rectilinear': 'Rechtwinklig', 'Fisheye (equidistant)': 'Fisheye (equidistant)',
+  'Lens (inside)': 'Linse (Innen)', 'Rectilinear': 'Rechtwinklig', 'Fisheye (equidistant)': 'Fisheye (equidistant)',
   'Field of view': 'Blickfeld', 'Grid': 'Raster', 'Dome base light': 'Kuppel-Grundhell.',
   'Reset view': 'Blick zurücksetzen', 'Seat to center': 'Sitz in die Mitte',
-  'Domemaster window': 'Domemaster-Fenster', 'Open domemaster in its own window': 'Domemaster in eigenem Fenster öffnen',
-  'Window rate': 'Fenster-Rate', 'Max. resolution': 'Max. Auflösung', 'No window open': 'Kein Fenster geöffnet',
+  
+  'No window open': 'Kein Fenster geöffnet',
   'Syphon': 'Syphon', 'Reconnect bridge': 'Brücke neu verbinden', 'Server name': 'Servername', 'Size': 'Größe',
   'Output domemaster 1:1 (fisheye)': 'Domemaster 1:1 (Fisheye) ausgeben', 'Output current view (16:9)': 'Aktuelle Ansicht (16:9) ausgeben',
   'Frame rate': 'Bildrate', 'Flip output vertically': 'Ausgabe vertikal spiegeln', 'Output off': 'Ausgabe aus',
   'Raw frames over localhost: 1024 px ≈ 4 MB per frame, 2048 px ≈ 16 MB.': 'Rohe Frames über localhost: 1024 px ≈ 4 MB pro Bild, 2048 px ≈ 16 MB.',
-  'Syphon setup': 'Syphon einrichten',
   'Show mode': 'Show-Modus', 'Show mode (throttle only the preview)': 'Show-Modus (nur die Vorschau drosseln)',
-  'Preview rate': 'Anzeige-Rate', 'Preview size': 'Anzeige-Größe',
   'Affects only the preview in the main window. Syphon outputs and the domemaster window keep their size and rate.':
     'Betrifft nur die Vorschau im Hauptfenster. Syphon-Ausgänge und Domemaster-Fenster behalten Größe und Rate.',
   'Project': 'Projekt', 'New': 'Neu', 'Open …': 'Öffnen …', 'Save': 'Speichern', 'Export with media …': 'Export mit Medien …', 'Reset all': 'Alles zurücksetzen',
@@ -345,11 +414,6 @@ const DE = {
   'Lock / unlock': 'Sperren / entsperren',
   'Extend edges: off (click to switch on)': 'Ränder erweitern: aus (Klick zum Einschalten)', 'Delete layer': 'Layer löschen',
   'locked': 'gesperrt',
-  'Show mode: throttle the local preview so the Syphon output gets more GPU · S': 'Show-Modus: lokale Anzeige drosseln, damit die Syphon-Ausgabe mehr GPU hat · S',
-  'Show / hide controls (frames, corner handles, labels) · R': 'Bedienelemente (Rahmen, Eckpunkte, Labels) ein-/ausblenden · R',
-  'Show / hide controls': 'Bedienelemente ein-/ausblenden',
-  'Collapse / expand layers ([)': 'Ebenen ein-/ausklappen ([)', 'Collapse / expand layers': 'Ebenen ein-/ausklappen',
-  'Collapse / expand output & view (])': 'Ausgabe & Ansicht ein-/ausklappen (])', 'Collapse / expand output': 'Ausgabe ein-/ausklappen',
   'WebGL2 is not available in this browser.': 'WebGL2 ist in diesem Browser nicht verfügbar.',
   // Status / messages
   'Capture ended – restart with “Choose window / screen”': 'Aufnahme beendet – mit „Fenster / Bildschirm wählen“ neu starten',
@@ -373,14 +437,7 @@ const DE = {
   // Overlay / HUD / hints
   'Eye height ': 'Augenhöhe ', 'offset to center': 'Versatz zur Mitte', 'Seat': 'Sitz', 'eye': 'Auge', 'drag': 'ziehen',
   ' · show mode': ' · Show-Modus', 'Syphon output': 'Syphon-Ausgabe', 'ms/frame': 'ms/Bild',
-  'Domemaster (bottom = front) · drag corners: perspective · drag surface: move · Alt+scroll: scale · Tab: layer · H: columns · F: fullscreen':
-    'Domemaster (unten = vorne) · Ecken ziehen: Perspektive · Fläche ziehen: verschieben · Alt+Scrollen: skalieren · Tab: Layer · H: Spalten · F: Vollbild',
-  'Drag: look around · two fingers ↑↓: eye height, ←→: walk around the dome · Cmd+↑↓: seat distance · pinch/+/−: zoom · Alt+scroll: scale layer · drag corners: perspective':
-    'Ziehen: umsehen · Zwei Finger ↑↓: Augenhöhe, ←→: um die Kuppel gehen · Cmd+↑↓: Sitzabstand · Pinch/+/−: Zoom · Alt+Scrollen: Layer skalieren · Ecken ziehen: Perspektive',
-  'Drag: orbit · drag the yellow seat: audience position · two fingers ↑↓: distance · drag corners: perspective · Alt+scroll: scale layer':
-    'Ziehen: orbit · Gelben Sitz ziehen: Zuschauerposition · Zwei Finger ↑↓: Abstand · Ecken ziehen: Perspektive · Alt+Scrollen: Layer skalieren',
-  'Controls hidden · drag: look around · R: show frames again · H: columns · F: fullscreen':
-    'Bedienelemente ausgeblendet · Ziehen: umsehen · R: Rahmen wieder einblenden · H: Spalten · F: Vollbild',
+  
   // Test patterns
   '↖ TOP LEFT': '↖ OBEN LINKS', 'TOP RIGHT ↗': 'OBEN RECHTS ↗', 'BOTTOM LEFT': 'UNTEN LINKS', 'BOTTOM RIGHT': 'UNTEN RECHTS',
   'FRONT': 'VORNE', 'BACK': 'HINTEN', 'LEFT': 'LINKS', 'RIGHT': 'RECHTS',
@@ -418,12 +475,11 @@ const DE = {
   'Syphon input/output is only available in the local version (macOS).': 'Syphon-Ein-/Ausgabe ist nur in der lokalen Version verfügbar (macOS).',
   'AVAILABLE OFFLINE ONLY': 'NUR OFFLINE VERFÜGBAR', 'Run locally (macOS): start.command': 'Lokal starten (macOS): start.command',
   'Bridge not running': 'Brücke nicht gestartet', 'run start.command': 'start.command ausführen', 'Waiting for a Syphon server …': 'Warte auf Syphon-Server …',
-  'Grid labels': 'Raster-Beschriftung', 'Cell IDs (A1 …)': 'Zellen-IDs (A1 …)', 'Coordinates (azimuth/elevation)': 'Koordinaten (Azimut/Höhe)',
+  'Grid labels': 'Beschriftung', 'Cell IDs (A1 …)': 'Zellen-IDs (A1 …)', 'Coordinates (azimuth/elevation)': 'Koordinaten (Azimut/Höhe)',
   'Tools': 'Werkzeuge',
   'Show grid in the domemaster window (strength and resolution as in the view)': 'Raster im Domemaster-Fenster anzeigen (Stärke und Auflösung wie in der Ansicht)',
   'Show frames, corner handles and layer names in the domemaster window': 'Rahmen, Eckpunkte und Layer-Namen im Domemaster-Fenster anzeigen',
   'Grid in domemaster output': 'Raster im Domemaster-Ausgang',
-  'Drag it to the external monitor, double-click or F = fullscreen. Key D opens it too. Independent of show mode.': 'Auf den externen Monitor ziehen, Doppelklick oder F = Vollbild. Taste D öffnet es ebenfalls. Unabhängig vom Show-Modus.',
   'Grid resolution': 'Raster-Auflösung', 'Coarse (45° / 30°)': 'Grob (45° / 30°)', 'Normal (30° / 15°)': 'Normal (30° / 15°)', 'Fine (15° / 10°)': 'Fein (15° / 10°)', 'Very fine (10° / 5°)': 'Sehr fein (10° / 5°)',
   'Show / hide grid · G': 'Raster ein-/ausblenden · G', 'Show / hide grid': 'Raster ein-/ausblenden', 'Grid strength': 'Rasterstärke',
   'Play': 'Abspielen', 'Pause': 'Pause', 'Timeline': 'Zeitleiste',
@@ -1335,6 +1391,7 @@ function bridgeConnect() {
   ws.onopen = () => {
     if (bridge.ws !== ws) return;
     bridgeWait = 2000; bridge.ok = true; bridgeStatus();
+    if (NATIVE) bridgeSend({ cmd: 'hello', lang: LANG });
     bridgeSend({ cmd: 'list' });
     ['master', 'view'].forEach(k => { if (state.out[k].on) outStartMsg(k); });
     if (uiPrefs.osc.mode) oscApply();
@@ -1365,6 +1422,8 @@ function bridgeConnect() {
       s.status = `${L.syphonApp ? L.syphonApp + ' – ' : ''}${L.syphonName || 'Syphon'} · ${m.w}×${m.h}`;
       syncUI();
     } else if (m.type === 'out') { const k = m.id === 1 ? 'view' : 'master'; bridge.out[k] = !!m.active; outFbos[k].sig = null; if (NATIVE) nativeOut(k); bridgeStatus(); housekeeping(); }
+    else if (m.type === 'fullscreen') document.body.classList.toggle('fs', !!m.on);
+    else if (m.type === 'displays') { displayUI.list = m.list || []; renderDisplays(); }
     else if (m.type === 'osc') {
       osc.on = !!m.active;
       osc.info = m.active ? Tf('Listening: {0}, port {1}', (m.addresses || []).join(' / '), m.port) : Tf('Port {0} cannot be used (taken by another program?)', m.port);
@@ -1506,9 +1565,14 @@ function drawTest(s, t) {
 const panelL = document.getElementById('panelL'), panelR = document.getElementById('panelR');
 // UI layout (open/closed) – deliberately kept separate from the preset
 const PREF_KEY = 'hopedomesim.ui';
-const uiPrefs = (() => { const d = { left: true, right: true, closed: {} }; try { return Object.assign(d, JSON.parse(localStorage.getItem(PREF_KEY) || '{}')); } catch (e) { return d; } })();
+const uiPrefs = (() => { const d = { left: true, right: true, closed: {}, widthL: 320, widthR: 330, ltab: 'src', rtab: 'dome' }; try { return Object.assign(d, JSON.parse(localStorage.getItem(PREF_KEY) || '{}')); } catch (e) { return d; } })();
 uiPrefs.osc = { mode: [1, 2].includes(uiPrefs.osc?.mode) ? uiPrefs.osc.mode : 0, port: Number.isInteger(uiPrefs.osc?.port) ? clamp(uiPrefs.osc.port, 1024, 65535) : 8000 };
-function savePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify(uiPrefs)); } catch (e) {} }
+// Rates and resolutions depend on the computer, not on the project: they are kept here and survive opening another project
+const MACHINE = [['win', 'fps'], ['win', 'max'], ['out', 'fps'], ['show', 'fps'], ['show', 'scale']];
+function keepMachine() { uiPrefs.machine = MACHINE.map(([a, b]) => state[a][b]); savePrefs(); }
+function applyMachine() { MACHINE.forEach(([a, b], i) => { const v = uiPrefs.machine?.[i]; if (Number.isFinite(v) && v > 0) state[a][b] = v; }); }
+function savePrefs() { if (DEMO) return; try { localStorage.setItem(PREF_KEY, JSON.stringify(uiPrefs)); } catch (e) {} }
+if (!DEMO) { if (uiPrefs.machine) applyMachine(); else keepMachine(); }
 function isClosed(key, dflt) { return key in uiPrefs.closed ? !!uiPrefs.closed[key] : !!dflt; }
 function mkSection(parent, title, opts = {}) {
   const key = opts.key || title, sec = h('section', 'sec' + (opts.sub ? ' sub' : ''));
@@ -1516,19 +1580,39 @@ function mkSection(parent, title, opts = {}) {
   head.innerHTML = '<span class="chev"></span>'; head.append(h('span', null, title));
   const body = h('div', 'secbody');
   const apply = () => sec.classList.toggle('closed', isClosed(key, opts.collapsed));
-  head.addEventListener('click', () => { uiPrefs.closed[key] = !isClosed(key, opts.collapsed); apply(); savePrefs(); });
+  const set = closed => { uiPrefs.closed[key] = closed; apply(); savePrefs(); };
+  head.addEventListener('click', () => set(!isClosed(key, opts.collapsed)));
+  if (opts.help) mkHelp(head, body, opts.help, () => set(false));
   apply(); sec.append(head, body); parent.append(sec);
   return body;
 }
-// Turn the h4 headings of a container into collapsible groups
-function groupify(container, collapsedTitles = []) {
-  const kids = [...container.children];
-  let body = null;
-  kids.forEach(k => {
-    if (k.tagName === 'H4') { body = mkSection(container, k.textContent, { sub: true, collapsed: collapsedTitles.includes(k.textContent) }); k.remove(); }
-    else if (body) body.append(k);
-  });
+// Small “?” in a heading that shows / hides an explanation at the top of the section
+function mkHelp(head, body, text, open) {
+  const q = h('span', 'q', '?'), t = h('div', 'helptext hide', text);
+  q.title = T('Explanation'); q.setAttribute('role', 'button'); q.tabIndex = 0;
+  const flip = e => { e.stopPropagation(); e.preventDefault(); const show = t.classList.contains('hide') || body.parentElement.classList.contains('closed'); if (show && open) open(); t.classList.toggle('hide', !show); q.classList.toggle('on', show); };
+  q.addEventListener('click', flip); q.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') flip(e); });
+  head.append(q); body.append(t);
 }
+// Tabs; the choice is remembered (all layer cards share one)
+const tabSets = {};
+function mkTabs(parent, key, list) {
+  const bar = h('div', 'tabbar'), pages = [];
+  list.forEach(([id, label]) => {
+    const b = h('button', null, label); b.type = 'button'; b.dataset.tab = id;
+    b.addEventListener('click', () => setTab(key, id)); bar.append(b);
+    const pg = h('div', 'tabpage'); pg.dataset.tab = id; pages.push(pg);
+  });
+  const apply = () => {
+    const cur = list.some(([id]) => id === uiPrefs[key]) ? uiPrefs[key] : list[0][0];
+    [...bar.children].forEach(b => b.classList.toggle('on', b.dataset.tab === cur));
+    pages.forEach(pg => pg.classList.toggle('hide', pg.dataset.tab !== cur));
+  };
+  (tabSets[key] = tabSets[key] || []).push(apply); apply();
+  parent.append(bar, ...pages);
+  return { bar, pages };
+}
+function setTab(key, id) { uiPrefs[key] = id; tabSets[key].forEach(f => f()); savePrefs(); }
 const ICON = (() => {
   const svg = d => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const eye = '<path d="M1.6 8s2.3-4.4 6.4-4.4S14.4 8 14.4 8s-2.3 4.4-6.4 4.4S1.6 8 1.6 8z"/><circle cx="8" cy="8" r="1.7"/>';
@@ -1555,14 +1639,45 @@ const syncs = [], layerSyncs = Array.from({ length: MAXL }, () => []);
 let syncTarget = syncs;
 function onSync(f) { syncTarget.push(f); }
 function syncUI() { syncs.forEach(f => f()); layerSyncs[state.sel].forEach(f => f()); refreshStatus(); }
+const DEFAULTS = defState();
+function defaultOf(obj, key) {
+  const k = ['dome', 'cue', 'show', 'win'].find(x => obj === state[x]), i = state.layers.indexOf(obj);
+  return k ? DEFAULTS[k][key] : i >= 0 ? DEFAULTS.layers[i][key] : undefined;
+}
+// Slider with value: click the value to type a number, double-click the name to go back to the default (opt.def)
 function mkSlider(parent, label, obj, key, min, max, step, opt = {}) {
   const row = h('div', 'row'), lab = h('label', null, label), inp = h('input'), out = h('span', 'val');
+  const show = v => String(opt.fmt ? opt.fmt(v) : Math.round(v * 100) / 100);
   inp.type = 'range'; inp.min = min; inp.max = max; inp.step = step;
-  const upd = () => { inp.value = obj[key]; out.textContent = opt.fmt ? opt.fmt(obj[key]) : (Math.round(obj[key] * 100) / 100); if (opt.disabled) inp.disabled = opt.disabled(); };
-  inp.addEventListener('input', () => { obj[key] = parseFloat(inp.value); if (opt.onInput) opt.onInput(); syncUI(); save(); });
+  const upd = () => { inp.value = obj[key]; out.textContent = show(obj[key]); if (opt.disabled) inp.disabled = opt.disabled(); };
+  const set = v => { obj[key] = v; if (opt.onInput) opt.onInput(); syncUI(); save(); };
+  inp.addEventListener('input', () => set(parseFloat(inp.value)));
+  const def = () => typeof opt.def === 'function' ? opt.def() : opt.def !== undefined ? opt.def : defaultOf(obj, key);
+  if (def() !== undefined) {
+    lab.title = T(label) + ' · ' + T('double-click: default');
+    lab.addEventListener('dblclick', () => { if (!inp.disabled) set(def()); });
+  }
+  // The shown number may be scaled (0.5 = 50 %): convert back with the numbers shown at both ends of the slider
+  const num = v => parseFloat(show(v).replace('−', '-'));
+  if (Number.isFinite(num(+min)) && num(+min) !== num(+max)) {
+    out.classList.add('ed'); out.title = T('Click to type a number');
+    out.addEventListener('click', () => {
+      if (inp.disabled) return;
+      const ed = h('input', 'valin'), a = +inp.min, b = +inp.max; ed.type = 'text'; ed.value = num(obj[key]);
+      let done = false;
+      const end = ok => {
+        if (done) return; done = true;
+        const n = parseFloat(ed.value.replace(',', '.').replace('−', '-')); ed.remove(); out.classList.remove('hide');
+        if (ok && Number.isFinite(n) && n !== num(obj[key])) set(clamp(Math.round((a + (n - num(a)) / (num(b) - num(a)) * (b - a)) * 1e4) / 1e4, a, b));
+      };
+      ed.addEventListener('blur', () => end(true));
+      ed.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') end(e.key === 'Enter'); });
+      out.classList.add('hide'); out.after(ed); ed.focus(); ed.select();
+    });
+  }
   onSync(upd); upd();
   row.append(lab, inp, out); parent.append(row);
-  return { inp, upd };
+  return { inp, upd, row };
 }
 function mkSelect(parent, label, obj, key, options, onChange) {
   const row = h('div', 'row two'), lab = h('label', null, label), sel = h('select');
@@ -1581,6 +1696,7 @@ function mkCheck(parent, label, obj, key, onChange) {
   onSync(() => { c.checked = !!obj[key]; });
   c.checked = !!obj[key];
   row.append(c, document.createTextNode(T(label))); parent.append(row);
+  return row;
 }
 function mkBtns(parent, list) {
   const w = h('div', 'btns');
@@ -1763,14 +1879,15 @@ function buildLayer(i) {
   const L = state.layers[i];
   const card = h('div', 'card');
   const nameRow = h('div', 'row two'), nameIn = h('input'); nameIn.type = 'text';
-  nameIn.style.cssText = 'width:100%;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px 7px;font:inherit';
+  nameIn.className = 'txtin';
   nameIn.addEventListener('input', () => { L.name = nameIn.value; syncUI(); save(); });
   onSync(() => { if (document.activeElement !== nameIn) nameIn.value = L.name; });
   nameRow.append(h('label', null, 'Name'), nameIn); card.append(nameRow);
   onSync(() => card.classList.toggle('locked', !!L.locked));
-  const body = h('div', 'lockable'); card.append(body);
+  const { pages } = mkTabs(card, 'ltab', [['src', 'Source'], ['pos', 'Placement'], ['look', 'Edges']]);
+  pages.forEach(pg => pg.classList.add('lockable'));
+  let body = pages[0];
 
-  body.append(h('h4', null, 'Source'));
   const srcSel = mkSelect(body, 'Type', L, 'srcType', [
     ['test', 'Test pattern'], ['syphon', NATIVE ? 'Syphon' : IS_LOCAL ? 'Syphon (via bridge)' : 'Syphon (offline only)'], ['camera', 'Camera / virtual cam'], ['screen', 'Window / screen'], ['file', 'Video / image file'],
   ], () => {
@@ -1851,7 +1968,7 @@ function buildLayer(i) {
     fileRow.classList.toggle('hide', L.srcType !== 'file');
   });
 
-  body.append(h('h4', null, 'Source crop'));
+  body = mkSection(pages[0], 'Source crop', { sub: true, collapsed: true });
   const gap = 0.02;
   // Sliders show how much is cut off each side (0 % = whole image)
   const cp = {
@@ -1860,8 +1977,9 @@ function buildLayer(i) {
     get t() { return L.crop[1]; }, set t(v) { L.crop[1] = clamp(v, 0, L.crop[3] - gap); },
     get b() { return 1 - L.crop[3]; }, set b(v) { L.crop[3] = clamp(1 - v, L.crop[1] + gap, 1); },
   };
+  const cropRows = h('div');
   [['Crop left', 'l'], ['Crop right', 'r'], ['Crop top', 't'], ['Crop bottom', 'b']].forEach(([n, k]) =>
-    mkSlider(body, n, cp, k, 0, 0.95, 0.005, { fmt: v => Math.round(v * 100) + '%' }));
+    mkSlider(cropRows, n, cp, k, 0, 0.95, 0.005, { def: 0, fmt: v => Math.round(v * 100) + '%' }));
   const cropInfo = h('div', 'status'); body.append(cropInfo);
   onSync(() => {
     const sl = slots[i], cw = L.crop[2] - L.crop[0], ch = L.crop[3] - L.crop[1];
@@ -1882,14 +2000,12 @@ function buildLayer(i) {
     b.addEventListener('click', () => { L.crop.splice(0, 4, ...c); syncUI(); save(); });
     presetRow.append(b); return [b, c];
   });
-  body.append(presetRow);
+  body.prepend(presetRow, cropRows);
   onSync(() => presetBtns.forEach(([b, c]) => b.classList.toggle('on', c.every((v, k) => Math.abs(v - L.crop[k]) < 0.004))));
-  const fl = h('div', 'chk'); body.append(fl);
   mkCheck(body, 'Flip horizontally', L, 'flipX');
   mkCheck(body, 'Flip vertically', L, 'flipY');
-  fl.remove();
 
-  body.append(h('h4', null, 'Placement on dome'));
+  body = pages[1];
   mkSelect(body, 'Mapping', L, 'mapping', [
     [0, 'Flat – screen in front of audience (quad)'],
     [1, 'Quad in domemaster plane'],
@@ -1897,19 +2013,19 @@ function buildLayer(i) {
     [3, 'Panorama band 360° (equirect)'],
     [4, 'Full domemaster (1:1 fisheye)'],
   ], () => applyDefaultsFor(L));
-  mkSlider(body, 'Azimuth / rot.', L, 'az', -180, 180, 0.5, { fmt: v => v.toFixed(1) + '°' });
+  mkSlider(body, 'Azimuth / rot.', L, 'az', -180, 180, 0.5, { def: 0, fmt: v => v.toFixed(1) + '°' });
   mkSlider(body, 'Elevation', L, 'el', -90, 90, 0.5, { fmt: v => v.toFixed(1) + '°' });
   mkSlider(body, 'Size (width)', L, 'size', 3, 360, 0.5, { fmt: v => v.toFixed(0) + '°' });
   mkSlider(body, 'Roll', L, 'roll', -180, 180, 0.5, { fmt: v => v.toFixed(1) + '°' });
   mkCheck(body, 'Aspect follows source', L, 'autoAspect', () => autoAspect(i));
-  mkSlider(body, 'Aspect', L, 'aspect', 0.2, 6, 0.01, { fmt: v => v.toFixed(2), disabled: () => L.autoAspect });
-  const kV = mkSlider(body, 'Keystone vertical', L, 'keyV', -0.9, 0.9, 0.01, { fmt: v => (v > 0 ? '+' : '') + Math.round(v * 100) + '%' });
-  const kH = mkSlider(body, 'Keystone horizontal', L, 'keyH', -0.9, 0.9, 0.01, { fmt: v => (v > 0 ? '+' : '') + Math.round(v * 100) + '%' });
-  const kTip = h('div', 'status', 'Keystone vertical: + = narrower at top, − = wider at top. Keystone horizontal: + = right edge lower, − = left edge lower. Fine-tune with the corner handles in the viewport.');
-  body.append(kTip);
-  onSync(() => { const off = L.mapping >= 3; [kV, kH].forEach(k => k.inp.parentElement.classList.toggle('hide', off)); kTip.classList.toggle('hide', off); });
-  mkBtns(body, [['Reset distortion', () => { L.ox.fill(0); L.oy.fill(0); L.keyH = 0; L.keyV = 0; syncUI(); save(); }]]);
-  const info = h('div', 'info'); body.append(info);
+  const asp = mkSlider(body, 'Aspect', L, 'aspect', 0.2, 6, 0.01, { fmt: v => v.toFixed(2), disabled: () => L.autoAspect });
+  onSync(() => asp.row.classList.toggle('hide', L.autoAspect));
+  const dist = mkSection(pages[1], 'Distortion', { sub: true, help: 'Keystone vertical: + = narrower at top, − = wider at top. Keystone horizontal: + = right edge lower, − = left edge lower. Fine-tune with the corner handles in the viewport.' });
+  mkSlider(dist, 'Keystone vertical', L, 'keyV', -0.9, 0.9, 0.01, { fmt: v => (v > 0 ? '+' : '') + Math.round(v * 100) + '%' });
+  mkSlider(dist, 'Keystone horizontal', L, 'keyH', -0.9, 0.9, 0.01, { fmt: v => (v > 0 ? '+' : '') + Math.round(v * 100) + '%' });
+  onSync(() => dist.parentElement.classList.toggle('hide', L.mapping >= 3));
+  mkBtns(dist, [['Reset distortion', () => { L.ox.fill(0); L.oy.fill(0); L.keyH = 0; L.keyV = 0; syncUI(); save(); }]]);
+  const info = h('div', 'status'); body.append(info);
   onSync(() => {
     const G = geom(L), R = state.dome.diameter / 2, s = slots[i];
     const srcW = s.w * (L.crop[2] - L.crop[0]);
@@ -1927,29 +2043,25 @@ function buildLayer(i) {
     } else t = T('Invalid distortion – reset corners');
     info.textContent = t + T('  ·  Reference: 4K master ≈ 23 px/°, 2K ≈ 11 px/°');
   });
-  body.append(h('div', 'status', 'Drag corners = perspective warp · drag surface = move · Alt+scroll = scale'));
 
-  body.append(h('h4', null, 'Appearance'));
-  mkSlider(body, 'Opacity', L, 'opacity', 0, 1, 0.01, { fmt: v => Math.round(v * 100) + '%' });
-  mkSelect(body, 'Blend', L, 'blend', BLEND_OPTS);
+  const FE_HELP = 'Edge feather = width of the transition (100 % reaches the image center). Falloff = curve shape: compact keeps the image bright up to near the edge and fades quickly there, wide darkens gently over the whole edge zone.';
+  body = mkSection(pages[2], 'Soft edges', { sub: true, help: FE_HELP });
   const fmtF = v => Math.round(v * 200) + '%';
   const fAll = mkSlider(body, 'Edge feather', L, 'feather', 0, 0.5, 0.005, { fmt: fmtF });
   mkCheck(body, 'Feather per side', L, 'feSplit', () => {
     if (L.feSplit && L.fe.every(v => v === 0)) L.fe.fill(L.feather);
   });
   const fSides = [['Left', 0], ['Right', 1], ['Top', 2], ['Bottom', 3]].map(([n, k]) =>
-    mkSlider(body, '  ' + T(n), L.fe, k, 0, 0.5, 0.005, { fmt: fmtF }));
+    mkSlider(body, '  ' + T(n), L.fe, k, 0, 0.5, 0.005, { def: 0, fmt: fmtF }));
   mkSlider(body, 'Falloff', L, 'fCurve', 0, 1, 0.01, { fmt: v => T(v < 0.45 ? 'compact' : v > 0.55 ? 'wide' : 'normal') });
-  body.append(h('div', 'status', 'Edge feather = width of the transition (100 % reaches the image center). Falloff = curve shape: compact keeps the image bright up to near the edge and fades quickly there, wide darkens gently over the whole edge zone.'));
   onSync(() => {
     fAll.inp.parentElement.classList.toggle('hide', !!L.feSplit);
     fSides.forEach(f => f.inp.parentElement.classList.toggle('hide', !L.feSplit));
   });
-  body.append(h('h4', null, 'Extend edges (fill background)'));
+  body = mkSection(pages[2], 'Extend edges (fill background)', { sub: true, help: 'For videos on a solid background: the edge is extended over the whole dome. “Edge color” uses the most common color of the image borders (robust against noise); “edge feather” blends the video softly into the background. “Edge inset” reads the color slightly further inside – needed when the source has a thin black border line.' });
   mkSelect(body, 'Mode', L, 'extend', [[0, 'Off'], [1, 'Stretch edge pixels'], [2, 'Fill with edge color (median)']]);
-  mkSlider(body, 'Edge inset', L, 'extInset', 0, 0.12, 0.002, { fmt: v => (v * 100).toFixed(1) + '%' });
-  body.append(h('div', 'status', 'For videos on a solid background: the edge is extended over the whole dome. “Edge color” uses the most common color of the image borders (robust against noise); “edge feather” blends the video softly into the background. “Edge inset” reads the color slightly further inside – needed when the source has a thin black border line.'));
-  groupify(body, ['Source crop', 'Extend edges (fill background)']);
+  const inset = mkSlider(body, 'Edge inset', L, 'extInset', 0, 0.12, 0.002, { fmt: v => (v * 100).toFixed(1) + '%' });
+  onSync(() => inset.row.classList.toggle('hide', !L.extend));
   return card;
 }
 const HELP_HTML = {
@@ -1999,13 +2111,13 @@ function applyState(p, next) {
   if (next) proj = next;
   const on = { master: state.out.master.on, view: state.out.view.on }, names = state.out.master.name + '|' + state.out.view.name;
   state.layers.forEach(L => { L.used = false; });
-  deepAssign(state, p);
+  deepAssign(state, p); if (!DEMO) applyMachine();
   for (const k of ['master', 'view']) state.out[k].on = on[k];
   if (names !== state.out.master.name + '|' + state.out.view.name) ['master', 'view'].forEach(k => { if (on[k]) outStartMsg(k); });
   sanitizeOrder();
   if (next) { hist.past.length = hist.future.length = 0; hist.cur = historyCore(); historyButtons(); }   // undo never crosses projects
   state.layers.forEach((_, i) => restoreSource(i));
-  selectLayer(state.sel); setView(state.view); setShowUI(state.showUI); setShowMode(state.show.on); flushSave();
+  selectLayer(state.sel); setView(state.view); setShowUI(state.showUI); resize(); syncUI(); flushSave();
 }
 
 /* ───────────── Projects ─────────────
@@ -2026,7 +2138,7 @@ function projectData() {
 // What counts as a change of the project (looking around, selection or window settings do not)
 function contentKey(st = state) {
   const o = st.out;
-  return historyCore(st) + JSON.stringify([st.dome, st.cue, o.fps, o.flip, ...['master', 'view'].map(k => [o[k].name, o[k].size, o[k].grid])]);
+  return historyCore(st) + JSON.stringify([st.dome, st.cue, o.flip, ...['master', 'view'].map(k => [o[k].name, o[k].size, o[k].grid])]);
 }
 const EMPTY_KEY = contentKey(defState());
 function storeProject() {
@@ -2279,20 +2391,19 @@ async function readPackage(file) {
   return p;
 }
 function buildPanel() {
-  // ───── left: layers ─────
-  const brand = h('div', 'brand'); brand.innerHTML = '<b>HOPE</b> Dome Sim';
-  const sw = h('span', 'langsw'); sw.title = T('Language');
-  ['de', 'en'].forEach(l => {
-    const b = h('button', l === LANG ? 'on' : ''); b.type = 'button'; b.textContent = l.toUpperCase();
-    b.addEventListener('click', () => { try { localStorage.setItem(LANG_KEY, l); } catch (e) {} leaving = true; location.reload(); });
-    sw.append(b);
-  });
-  brand.append(sw); panelL.append(brand);
-  const projIn = h('input', 'projname'); projIn.type = 'text'; projIn.placeholder = T('Project name'); projIn.spellcheck = false;
-  projIn.maxLength = 80; projIn.setAttribute('aria-label', T('Project name'));
+  // ───── top bar ─────
+  const projIn = document.getElementById('projName');
+  projIn.placeholder = T('Project name');
   projIn.addEventListener('input', () => { state.project = projIn.value; applyProjectTitle(); save(); });
+  projIn.addEventListener('keydown', e => { if (e.key === 'Enter') projIn.blur(); });
   onSync(() => { if (document.activeElement !== projIn) projIn.value = state.project || ''; applyProjectTitle(); });
-  panelL.append(projIn);
+  const blackBtn = document.getElementById('blackBtn'), winBtn = document.getElementById('winBtn');
+  blackBtn.addEventListener('click', () => { setBlackout(!live.black); blackBtn.blur(); });
+  winBtn.addEventListener('click', () => { setTab('rtab', 'out'); openDomeWindow(); });
+  onSync(() => { blackBtn.classList.toggle('on', live.black); winBtn.classList.toggle('on', windowOpen()); });
+  buildHelp(); buildPrefs();
+
+  // ───── left: layers ─────
   const staticSec = title => { const box = h('div', 'staticsec'); box.append(h('div', 'seclabel', title)); panelL.append(box); return box; };
   const laySec = staticSec('Layers'), ur = h('span', 'undo');
   hist.els = [[ICON.undo, 'Undo (Cmd/Ctrl+Z)', undo], [ICON.redo, 'Redo (Shift+Cmd/Ctrl+Z)', redo]].map(([ic, tip, fn]) => {
@@ -2305,11 +2416,14 @@ function buildPanel() {
   for (let i = 0; i < MAXL; i++) { syncTarget = layerSyncs[i]; const c = buildLayer(i); selBody.append(c); cards.push(c); }
   syncTarget = syncs;
 
-  // ───── right: output & view ─────
+  // ───── right: settings in four tabs ─────
+  const { bar, pages: [pDome, pScenes, pOut, pProj] } = mkTabs(panelR, 'rtab', [['dome', 'Dome'], ['scenes', 'Scenes'], ['out', 'Output'], ['proj', 'Project']]);
+  const th = h('div', 'tabhead'); bar.replaceWith(th); th.append(bar);
+  onSync(() => bar.children[2].classList.toggle('live', outputActive() || windowOpen()));   // something is being sent or shown
   const d = state.dome, cm = state.cam, o = state.out;
 
-  // Project: fixed bar at the very top (not collapsible), below it the project list
-  const pb = h('div', 'presetbar'); pb.append(h('div', 'presetlabel', 'Project')); panelR.append(pb);
+  // Project
+  const pb = mkSection(pProj, 'File', { key: 'Project file' });
   const tips = (row, list) => list.forEach((t, i) => { row.children[i].title = T(t); });
   tips(mkBtns(pb, [['New', newProject], ['Open …', askOpenProject], ['Save', () => saveProject(false)]]),
     ['Start a new project (the current one stays in the list)', 'Open a project file (Cmd/Ctrl+O)', 'Save as a file (Cmd/Ctrl+S) · save as … (Shift+Cmd/Ctrl+S)']);
@@ -2317,77 +2431,53 @@ function buildPanel() {
     ['Reset all', () => { if (confirm(T('Reset layers, dome, view and outputs? Only the layers can be restored with undo.'))) applyState(defState()); }]]),
     ['One file including all videos and images, for moving to another computer']);
   projUI.status = h('div', 'status'); pb.append(projUI.status);
-  if (!DEMO) { projUI.list = h('div', 'plist'); projUI.list.id = 'projects'; mkSection(panelR, 'Recent projects').append(projUI.list); renderProjects(); }
+  if (!DEMO) { projUI.list = h('div', 'plist'); projUI.list.id = 'projects'; mkSection(pProj, 'Recent projects').append(projUI.list); renderProjects(); }
 
-  const cb = mkSection(panelR, 'Scenes');
+  // Scenes
+  const cb = mkSection(pScenes, 'Scenes', { help: 'A scene remembers how all layers look and where they are, not their sources. Keys: Shift+1 … 9 = scene, N / P = next / previous, B = blackout.' });
   sceneUI.list = h('div', 'plist'); cb.append(sceneUI.list); onSync(renderScenes);
-  const cueBtns = mkBtns(cb, [['Save look as scene', addScene], ['Blackout', () => setBlackout(!live.black)]]);
-  cueBtns.children[1].title = T('Fade everything to black and back · B');
-  onSync(() => cueBtns.children[1].classList.toggle('primary', live.black));
+  mkBtns(cb, [['Save look as scene', addScene]]);
   const sec = v => v.toFixed(1) + ' s';
   mkSlider(cb, 'Scene fade', state.cue, 'fade', 0, 20, 0.5, { fmt: sec });
   mkSlider(cb, 'Blackout fade', state.cue, 'black', 0, 10, 0.5, { fmt: sec });
   mkCheck(cb, 'Start videos anew when they appear', state.cue, 'restart');
-  cb.append(h('div', 'status', 'Keys: Shift+1 … 9 = scene, N / P = next / previous, B = blackout'));
 
-  const ob = mkSection(panelR, 'OSC input', { collapsed: true });
-  if (IS_LOCAL) {
-    mkSelect(ob, 'Receive OSC', uiPrefs.osc, 'mode', [[0, 'Off'], [1, 'From this computer'], [2, 'From the network']], () => { savePrefs(); oscApply(); });
-    const row = h('div', 'row two'), inp = h('input', 'nameedit'); inp.type = 'number'; inp.min = 1024; inp.max = 65535; inp.value = uiPrefs.osc.port;
-    inp.addEventListener('change', () => { uiPrefs.osc.port = clamp(Math.round(+inp.value) || 8000, 1024, 65535); inp.value = uiPrefs.osc.port; savePrefs(); oscApply(); });
-    row.append(h('label', null, 'UDP port'), inp); ob.append(row);
-    osc.el = h('div', 'status'); osc.el.style.whiteSpace = 'pre-line'; ob.append(osc.el); onSync(oscStatus);
-    ob.append(h('div', 'status', '/scene/3 · /scene/next · /blackout 1 · /fade 2 · /rotate 90 · /layer/2/opacity 0.5 – complete list in the README'));
-  } else ob.append(h('div', 'status', 'OSC needs macOS and either the Mac app or the local bridge (start.command). Both are on GitHub.'));
-
-  const vb = mkSection(panelR, 'View & dome');
+  // Dome, audience, view
+  const vb = mkSection(pDome, 'Dome'), ab = mkSection(pDome, 'Audience'), lb = mkSection(pDome, 'View'), gb = mkSection(pDome, 'Content and grid');
   mkSlider(vb, 'Diameter', d, 'diameter', 4, 40, 0.5, { fmt: v => v + ' m', onInput: () => { seat.inp.max = (d.diameter / 2 * 0.9).toFixed(1); d.seatDist = Math.min(d.seatDist, d.diameter / 2 * 0.9); } });
   let eye, rim;
   onSync(() => { if (rim) { eye.inp.max = maxEyeH().toFixed(2); rim.inp.max = maxSpring().toFixed(2); } });   // before the values are set
-  eye = mkSlider(vb, 'Eye height', d, 'eyeH', 0.4, maxEyeH().toFixed(2), 0.01, { fmt: v => v.toFixed(2) + ' m' });
+  eye = mkSlider(ab, 'Eye height', d, 'eyeH', 0.4, maxEyeH().toFixed(2), 0.01, { fmt: v => v.toFixed(2) + ' m' });
   rim = mkSlider(vb, 'Dome rim', d, 'spring', 0, maxSpring().toFixed(2), 0.01, { fmt: v => v.toFixed(2) + ' m' });
   // Tilting lifts dome and audience together, so that the front rim keeps its height and the eye its place in the dome
   const tilt = { get v() { return d.tilt; }, set v(x) {
     const r0 = rimRise(); d.tilt = x; const up = rimRise() - r0;
     d.spring = clamp(d.spring + up, 0, maxSpring()); d.eyeH = clamp(d.eyeH + up, 0.4, maxEyeH());
   } };
-  mkSlider(vb, 'Dome tilt', tilt, 'v', 0, 45, 1, { fmt: v => v + '°' });
-  mkSlider(vb, 'Rotate content', d, 'rotate', -180, 180, 1, { fmt: v => v + '°' });
+  mkSlider(vb, 'Dome tilt', tilt, 'v', 0, 45, 1, { def: 0, fmt: v => v + '°' });
+  mkSlider(gb, 'Rotate content', d, 'rotate', -180, 180, 1, { fmt: v => v + '°' });
   const offRow = h('div', 'status'); vb.append(offRow);
   onSync(() => { const off = d.eyeH - d.spring; offRow.textContent = Tf('Eye to dome center: {0}{1} m  (dome rim = height above floor; wall below)', off >= 0 ? '+' : '−', Math.abs(off).toFixed(2));
     if (d.tilt) offRow.textContent += ' · ' + Tf('Rim height front {0} m, back {1} m', (d.spring - rimRise()).toFixed(2), (d.spring + rimRise()).toFixed(2)); });
   mkBtns(vb, [['Dome rim at eye height', () => { d.spring = d.eyeH; syncUI(); save(); }]]);
-  const seat = mkSlider(vb, 'Seat: distance', d, 'seatDist', 0, d.diameter / 2 * 0.9, 0.1, { fmt: v => v.toFixed(1) + ' m' });
+  const seat = mkSlider(ab, 'Seat: distance', d, 'seatDist', 0, d.diameter / 2 * 0.9, 0.1, { fmt: v => v.toFixed(1) + ' m' });
   seat.inp.max = (d.diameter / 2 * 0.9).toFixed(1);
-  mkSlider(vb, 'Seat: angle', d, 'seatAng', 0, 360, 1, { fmt: v => v + '° ' + T('(0=front)') });
-  mkSelect(vb, 'Lens (inside)', d, 'lens', [[0, 'Rectilinear'], [1, 'Fisheye (equidistant)']]);
+  mkSlider(ab, 'Seat: angle', d, 'seatAng', 0, 360, 1, { fmt: v => v + '°' });
+  mkSelect(lb, 'Lens (inside)', d, 'lens', [[0, 'Rectilinear'], [1, 'Fisheye (equidistant)']]);
   const fov = { get v() { return d.lens ? cm.fovFish : cm.fovRect; }, set v(x) { if (d.lens) cm.fovFish = clamp(x, 30, 240); else cm.fovRect = clamp(x, 30, 140); } };
-  mkSlider(vb, 'Field of view', fov, 'v', 30, 240, 1, { fmt: v => Math.round(v) + '°' });
+  mkSlider(lb, 'Field of view', fov, 'v', 30, 240, 1, { def: () => DEFAULTS.cam[d.lens ? 'fovFish' : 'fovRect'], fmt: v => Math.round(v) + '°' });
   mkSlider(vb, 'Dome base light', d, 'ambient', 0, 0.3, 0.005, { fmt: v => Math.round(v * 100) + '%' });
-  mkSelect(vb, 'Grid resolution', d, 'gridRes', [[0, 'Coarse (45° / 30°)'], [1, 'Normal (30° / 15°)'], [2, 'Fine (15° / 10°)'], [3, 'Very fine (10° / 5°)']]);
-  mkSelect(vb, 'Grid labels', d, 'gridLabels', [[0, 'Off'], [1, 'Cell IDs (A1 …)'], [2, 'Coordinates (azimuth/elevation)']]);
-  mkBtns(vb, [
-    ['Reset view', () => { Object.assign(cm, defState().cam); syncUI(); save(); }],
-    ['Seat to center', () => { d.seatDist = 0; syncUI(); save(); }],
-  ]);
+  mkSelect(gb, 'Grid resolution', d, 'gridRes', [[0, 'Coarse (45° / 30°)'], [1, 'Normal (30° / 15°)'], [2, 'Fine (15° / 10°)'], [3, 'Very fine (10° / 5°)']]);
+  mkSelect(gb, 'Grid labels', d, 'gridLabels', [[0, 'Off'], [1, 'Cell IDs (A1 …)'], [2, 'Coordinates (azimuth/elevation)']]);
+  mkBtns(lb, [['Reset view', () => { Object.assign(cm, defState().cam); syncUI(); save(); }]]);
+  mkBtns(ab, [['Seat to center', () => { d.seatDist = 0; syncUI(); save(); }]]);
 
-  // Domemaster window: always visible, compact (rate + resolution in one row, grid/tools as toggles)
-  const wb = h('div', 'staticsec'); wb.append(h('div', 'seclabel', 'Domemaster window')); panelR.append(wb);
-  mkBtns(wb, [['Open domemaster in its own window', openDomeWindow]]);
-  mkBtns(wb, [['Save domemaster as PNG', saveMasterPNG]]);
-  const miniSel = (label, obj, key, opts) => {
-    const wrap = h('label', 'mini'); wrap.append(h('span', null, label));
-    const sel = h('select');
-    opts.forEach(([v, t]) => { const o = h('option', null, t); o.value = v; sel.append(o); });
-    sel.value = obj[key];
-    sel.addEventListener('change', () => { obj[key] = Number(sel.value); syncUI(); save(); });
-    onSync(() => { sel.value = obj[key]; });
-    wrap.append(sel); return wrap;
-  };
-  const r2 = h('div', 'row2sel');
-  r2.append(miniSel('Window rate', state.win, 'fps', [[15, '15 fps'], [30, '30 fps'], [60, '60 fps'], [120, '120 fps']]),
-            miniSel('Max. resolution', state.win, 'max', [[1024, '1024 px'], [2048, '2048 px'], [3072, '3072 px'], [4096, '4096 px']]));
-  wb.append(r2);
+  // External window
+  const wb = mkSection(pOut, 'External window', { help: 'Shows the domemaster in its own window. Drag it to the projector or the external monitor; double-click or F = fullscreen, Esc = back. Key D opens it too. Independent of show mode.' });
+  const openBtn = mkBtns(wb, [['Open window', openDomeWindow], ['Close window', closeDomeWindow]]);
+  openBtn.children[0].classList.add('primary');
+  onSync(() => { openBtn.children[0].classList.toggle('hide', windowOpen()); openBtn.children[1].classList.toggle('hide', !windowOpen()); });
+  displayUI.el = h('div', 'btns'); wb.append(displayUI.el); renderDisplays();
   const chips = h('div', 'chips');
   const chip = (label, tip, obj, key) => {
     const b = h('button', 'chip'); b.type = 'button'; b.title = T(tip);
@@ -2400,27 +2490,26 @@ function buildPanel() {
                chip('Tools', 'Show frames, corner handles and layer names in the domemaster window', state.win, 'tools'));
   wb.append(chips);
   domeWin.statusEl = h('div', 'status', 'No window open'); wb.append(domeWin.statusEl);
-  wb.append(h('div', 'status', 'Drag it to the external monitor, double-click or F = fullscreen. Key D opens it too. Independent of show mode.'));
+  mkBtns(wb, [['Save domemaster as PNG', saveMasterPNG]]);
 
-  const sb = mkSection(panelR, 'Syphon');
+  const sb = mkSection(pOut, 'Syphon output');
   bridge.statusEl = h('div', 'status'); sb.append(bridge.statusEl);
   if (!NATIVE) mkBtns(sb, [['Reconnect bridge', () => { const old = bridge.ws; bridge.ws = null; try { if (old) old.close(); } catch (e) {} bridgeDown(); bridgeWait = 2000; bridgeConnect(); }]]);
   const outBlock = (key, title, ratio) => {
     const oo = o[key];
     mkCheck(sb, title, oo, 'on', () => { if (oo.on) outStartMsg(key); else bridgeSend({ cmd: 'out_stop', id: OUT_ID[key] }); });
-    const row = h('div', 'row two'), inp = h('input'); inp.type = 'text'; inp.value = oo.name;
-    inp.style.cssText = 'width:100%;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font:inherit';
+    const grp = h('div', 'group'); sb.append(grp); onSync(() => grp.classList.toggle('hide', !oo.on));
+    const row = h('div', 'row two'), inp = h('input', 'txtin'); inp.type = 'text'; inp.value = oo.name;
     inp.addEventListener('change', () => { oo.name = inp.value.trim() || oo.name; if (oo.on) outStartMsg(key); save(); });
     onSync(() => { if (document.activeElement !== inp) inp.value = oo.name; });
-    row.append(h('label', null, 'Server name'), inp); sb.append(row);
-    mkSelect(sb, 'Size', oo, 'size', ratio === 1
+    row.append(h('label', null, 'Server name'), inp); grp.append(row);
+    mkSelect(grp, 'Size', oo, 'size', ratio === 1
       ? [[512, '512 × 512'], [1024, '1024 × 1024'], [1536, '1536 × 1536'], [2048, '2048 × 2048'], ...(NATIVE ? [[3072, '3072 × 3072'], [4096, '4096 × 4096']] : [])]
       : [[960, '960 × 540'], [1280, '1280 × 720'], [1920, '1920 × 1080'], ...(NATIVE ? [[3840, '3840 × 2160']] : [])]);
+    return grp;
   };
-  outBlock('master', 'Output domemaster 1:1 (fisheye)', 1);
-  mkCheck(sb, 'Grid in domemaster output', o.master, 'grid');
+  mkCheck(outBlock('master', 'Output domemaster 1:1 (fisheye)', 1), 'Grid in domemaster output', o.master, 'grid');
   outBlock('view', 'Output current view (16:9)', 0);
-  mkSelect(sb, 'Frame rate', o, 'fps', [[15, '15 fps'], [30, '30 fps'], [60, '60 fps']]);
   mkCheck(sb, 'Flip output vertically', o, 'flip');
   bridge.outEl = h('div', 'status', 'Output off'); sb.append(bridge.outEl);
   if (!NATIVE) {
@@ -2434,13 +2523,89 @@ function buildPanel() {
     sb.prepend(h('div', 'status notice', 'Syphon input/output is only available in the local version (macOS).'));
   }
 
-  const mb = mkSection(panelR, 'Show mode', { collapsed: true });
-  mkCheck(mb, 'Show mode (throttle only the preview)', state.show, 'on', () => { showBtn.classList.toggle('on', state.show.on); resize(); });
-  mkSelect(mb, 'Preview rate', state.show, 'fps', [[5, '5 fps'], [10, '10 fps'], [15, '15 fps'], [30, '30 fps']]);
-  mkSelect(mb, 'Preview size', state.show, 'scale', [[0.25, '25 %'], [0.5, '50 %'], [0.75, '75 %'], [1, '100 %']], () => resize());
-  mb.append(h('div', 'status', 'Affects only the preview in the main window. Syphon outputs and the domemaster window keep their size and rate.'));
+  const mb = mkSection(pOut, 'Show mode', { help: 'Affects only the preview in the main window. Syphon outputs and the domemaster window keep their size and rate.' });
+  mkCheck(mb, 'Show mode (throttle only the preview)', state.show, 'on', () => resize());
+  mkBtns(pOut, [['Rates and resolution …', () => showPrefs(true)]]);
 
-  const foot = h('div', 'credits'); foot.innerHTML = ABOUT_HTML[LANG]; panelR.append(foot);
+  const foot = h('div', 'credits'); foot.innerHTML = ABOUT_HTML[LANG]; pProj.append(foot);
+}
+// Mac app: displays other than the one the app is on; one click shows the domemaster there in fullscreen
+const displayUI = { el: null, list: [] };
+function renderDisplays() {
+  if (!displayUI.el) return;
+  displayUI.el.textContent = '';
+  displayUI.list.forEach(x => {
+    const b = h('button', 'btn'); b.type = 'button'; b.textContent = Tf('Fullscreen on “{0}” ({1} × {2})', x.name, x.w, x.h);
+    b.addEventListener('click', () => { openDomeWindow(); bridgeSend({ cmd: 'dome_fullscreen', display: x.id }); });
+    displayUI.el.append(b);
+  });
+}
+// Overview of all controls (key ?)
+const CONTROLS = [
+  ['View', [['Drag', 'look around / orbit'], ['Two fingers ↑↓ / ←→', 'eye height / walk around the dome'], ['Cmd + two fingers ↑↓', 'seat distance'], ['Pinch, + / −', 'zoom'], ['1  2  3', 'inside, outside, domemaster']]],
+  ['Layers', [['Drag surface', 'move'], ['Drag corners', 'perspective'], ['Alt + scroll', 'scale'], ['Tab', 'next layer'], ['Cmd + Z', 'undo, with Shift: redo']]],
+  ['Show', [['Shift + 1 … 9', 'start scene'], ['N  P', 'next / previous scene'], ['B', 'blackout'], ['D', 'external window'], ['S', 'show mode']]],
+  ['Window', [['[  ]', 'left / right column'], ['H', 'both columns'], ['R', 'frames and names'], ['G', 'grid'], ['F', 'fullscreen']]],
+  ['Project', [['Cmd + S', 'save as a file'], ['Cmd + O', 'open'], ['Cmd + ,', 'settings']]],
+  ['Sliders', [['Click the number', 'type a value'], ['Double-click the name', 'default value']]],
+];
+function buildHelp() {
+  const el = document.getElementById('help'), box = h('div'), cols = h('div', 'cols');
+  box.append(h('h3', null, 'All controls and keys'), cols); el.append(box);
+  CONTROLS.forEach(([title, list]) => {
+    const g = h('section'), dl = h('dl'); g.append(h('h4', null, title), dl);
+    list.forEach(([k, t]) => dl.append(h('dt', null, IS_MAC ? k : T(k).replace('Cmd', 'Ctrl')), h('dd', null, t)));
+    cols.append(g);
+  });
+  overlayEvents(el, box, showHelp);
+  document.getElementById('helpBtn').addEventListener('click', () => showHelp());
+}
+const showOverlay = (id, v) => {
+  const el = document.getElementById(id), show = v === undefined ? el.hidden : !!v;
+  if (show) document.querySelectorAll('.overlay').forEach(x => { x.hidden = x !== el; }); else el.hidden = true;
+  for (const [o, b] of [['help', 'helpBtn'], ['prefs', 'prefsBtn']]) document.getElementById(b).classList.toggle('on', !document.getElementById(o).hidden);
+};
+const showHelp = v => showOverlay('help', v), showPrefs = v => showOverlay('prefs', v);
+function overlayEvents(el, box, show) {   // closes with ×, Esc or a click beside it
+  const x = h('button', 'tb close', '×'); x.type = 'button'; x.title = T('Close'); x.setAttribute('aria-label', x.title);
+  x.addEventListener('click', () => show(false)); box.prepend(x);
+  el.addEventListener('click', e => { if (e.target === el) show(false); });
+}
+// Settings that belong to this computer and are the same in all projects
+function buildPrefs() {
+  const el = document.getElementById('prefs'), box = h('div'); el.append(box);
+  overlayEvents(el, box, showPrefs);
+  document.getElementById('prefsBtn').addEventListener('click', () => showPrefs());
+  const part = (title, help) => {
+    const s = h('section'), head = h('h4', null, title), body = h('div'); s.append(head, body); box.append(s);
+    if (help) { head.style.display = 'flex'; mkHelp(head, body, help); }
+    return body;
+  };
+  box.append(h('h3', null, 'Settings'), h('div', 'status', 'They belong to this computer and apply to all projects.'));
+
+  const lang = { v: LANG };
+  mkSelect(part('General'), 'Language', lang, 'v', [['en', 'English'], ['de', 'Deutsch']], () => {
+    if ((outputActive() || windowOpen()) && !confirm(T('Changing the language reloads the page and interrupts running outputs. Continue?'))) { lang.v = LANG; return; }
+    try { localStorage.setItem(LANG_KEY, lang.v); } catch (e) {}
+    flushSave(); leaving = true; const u = new URL(location.href); u.searchParams.delete('lang'); if (u.href === location.href) location.reload(); else location.replace(u);
+  });
+
+  const pf = part('Performance', 'Lower values relieve the graphics chip. The preview values only apply in show mode; outputs and the external window keep their own size and rate.');
+  const fps = l => l.map(v => [v, v + ' fps']);
+  mkSelect(pf, 'External window: rate', state.win, 'fps', fps([15, 30, 60, 120]), keepMachine);
+  mkSelect(pf, 'External window: max. size', state.win, 'max', [1024, 2048, 3072, 4096].map(v => [v, v + ' px']), keepMachine);
+  if (IS_LOCAL) mkSelect(pf, 'Syphon output: rate', state.out, 'fps', fps([15, 30, 60]), keepMachine);
+  mkSelect(pf, 'Preview in show mode: rate', state.show, 'fps', fps([5, 10, 15, 30]), keepMachine);
+  mkSelect(pf, 'Preview in show mode: size', state.show, 'scale', [[0.25, '25 %'], [0.5, '50 %'], [0.75, '75 %'], [1, '100 %']], () => { keepMachine(); resize(); });
+
+  const ob = part('OSC input');
+  if (!IS_LOCAL) { ob.append(h('div', 'status', 'OSC needs macOS and either the Mac app or the local bridge (start.command). Both are on GitHub.')); return; }
+  mkSelect(ob, 'Receive OSC', uiPrefs.osc, 'mode', [[0, 'Off'], [1, 'From this computer'], [2, 'From the network']], () => { savePrefs(); oscApply(); });
+  const row = h('div', 'row two'), inp = h('input', 'txtin'); inp.type = 'number'; inp.min = 1024; inp.max = 65535; inp.value = uiPrefs.osc.port;
+  inp.addEventListener('change', () => { uiPrefs.osc.port = clamp(Math.round(+inp.value) || 8000, 1024, 65535); inp.value = uiPrefs.osc.port; savePrefs(); oscApply(); });
+  row.append(h('label', null, 'UDP port'), inp); ob.append(row); onSync(() => row.classList.toggle('hide', !uiPrefs.osc.mode));
+  osc.el = h('div', 'status'); osc.el.style.whiteSpace = 'pre-line'; ob.append(osc.el); onSync(oscStatus);
+  ob.append(h('div', 'status', '/scene/3 · /scene/next · /blackout 1 · /fade 2 · /rotate 90 · /layer/2/opacity 0.5 – complete list in the README'));
 }
 
 /* ───────────── Rendering ───────────── */
@@ -2684,7 +2849,7 @@ async function housekeeping() {
 const domeWin = { w: null, cv: null, c: null, last: 0, statusEl: null, loop: false, frames: 0, errors: 0, sig: null, drawnT: 0 };
 // Own rAF chain in the window: independent of show mode and of the main-window loop.
 // If the main loop stalls (main window occluded), the window drives it as well.
-function domeWindowGone() { domeWin.w = null; domeWin.c = null; domeWin.loop = false; if (domeWin.statusEl) domeWin.statusEl.textContent = T('Window closed'); }
+function domeWindowGone() { domeWin.w = null; domeWin.c = null; domeWin.loop = false; if (domeWin.statusEl) domeWin.statusEl.textContent = T('Window closed'); syncUI(); }
 function popupLoop() {
   const w = domeWin.w;
   if (!w || w.closed) { domeWindowGone(); return; }
@@ -2715,6 +2880,7 @@ function attachDomeWindow(w) {
   domeWin.ov = ov2; domeWin.octx = ov2.getContext('2d'); domeWin.ovDirty = false;
   if (!domeWin.loop) { domeWin.loop = true; w.requestAnimationFrame(popupLoop); }
   if (domeWin.statusEl) domeWin.statusEl.textContent = T('Window open – drag it to the external monitor, double-click or F = fullscreen');
+  syncUI();
 }
 // Still image of the domemaster in the resolution chosen for the window (grid as in the window)
 function saveMasterPNG() {
@@ -3015,8 +3181,9 @@ function drawOverlay(c) {
     const fov = dm.lens ? state.cam.fovFish : state.cam.fovRect;
     octx.fillStyle = 'rgba(231,233,238,.85)'; octx.textAlign = 'right'; octx.textBaseline = 'top';
     const off = dm.eyeH - dm.spring;
-    octx.fillText(Tf('Eye height {0} m · dome rim {1} m · offset to center {2}{3} m', dm.eyeH.toFixed(2), dm.spring.toFixed(2), off >= 0 ? '+' : '−', Math.abs(off).toFixed(2)), W - 14, 14);
-    octx.fillText(Tf('Seat {0} m @ {1}° · FOV {2}°', dm.seatDist.toFixed(1), Math.round(dm.seatAng), Math.round(fov)), W - 14, 32);
+    const lines = [Tf('Eye height {0} m · dome rim {1} m · offset to center {2}{3} m', dm.eyeH.toFixed(2), dm.spring.toFixed(2), off >= 0 ? '+' : '−', Math.abs(off).toFixed(2)),
+      Tf('Seat {0} m @ {1}° · FOV {2}°', dm.seatDist.toFixed(1), Math.round(dm.seatAng), Math.round(fov))];
+    lines.flatMap(l => octx.measureText(l).width > W - 28 ? l.split(' · ') : l).forEach((l, i) => octx.fillText(l, W - 14, 14 + 18 * i));
   }
 }
 
@@ -3287,15 +3454,30 @@ ov.addEventListener('wheel', e => {
   syncUI(); save();
 }, { passive: false });
 
+const COL = { min: 270, max: 620, hide: 150 };   // column width; dragged below “hide” the column closes
 function applyPanels() {
   const app = document.getElementById('app');
   app.classList.toggle('noL', !uiPrefs.left); app.classList.toggle('noR', !uiPrefs.right);
-  document.getElementById('toggleL').textContent = uiPrefs.left ? '‹' : '›';
-  document.getElementById('toggleR').textContent = uiPrefs.right ? '›' : '‹';
+  document.getElementById('toggleL').classList.toggle('on', uiPrefs.left);
+  document.getElementById('toggleR').classList.toggle('on', uiPrefs.right);
+  for (const [el, k] of [[panelL, 'widthL'], [panelR, 'widthR']]) el.style.width = clamp(+uiPrefs[k] || 320, COL.min, COL.max) + 'px';
   savePrefs();
 }
 document.getElementById('toggleL').addEventListener('click', () => { uiPrefs.left = !uiPrefs.left; applyPanels(); });
 document.getElementById('toggleR').addEventListener('click', () => { uiPrefs.right = !uiPrefs.right; applyPanels(); });
+for (const [id, side, key, other] of [['rsL', 'left', 'widthL', panelR], ['rsR', 'right', 'widthR', panelL]]) {
+  const el = document.getElementById(id);
+  el.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('drag'); });
+  el.addEventListener('pointermove', e => {
+    if (!el.classList.contains('drag')) return;
+    const w = side === 'left' ? e.clientX : innerWidth - e.clientX;
+    uiPrefs[side] = w > COL.hide;
+    if (uiPrefs[side]) uiPrefs[key] = Math.round(clamp(w, COL.min, Math.max(COL.min, Math.min(COL.max, innerWidth - other.offsetWidth - 240))));
+    applyPanels();
+  });
+  ['pointerup', 'pointercancel'].forEach(t => el.addEventListener(t, () => el.classList.remove('drag')));
+  el.addEventListener('dblclick', () => { uiPrefs[side] = true; uiPrefs[key] = side === 'left' ? 320 : 330; applyPanels(); });
+}
 const viewBtns = [...document.querySelectorAll('#views button[data-v]')];
 const uiBtn = document.getElementById('uiToggle');
 function setShowUI(v) { state.showUI = !!v; uiBtn.classList.toggle('on', state.showUI); if (!state.showUI) drag = null; updateHint(); save(); }
@@ -3309,23 +3491,21 @@ function syncGridUI() {
 gridBtn.addEventListener('click', () => { state.dome.gridOn = !state.dome.gridOn; syncGridUI(); save(); });
 gridAmt.addEventListener('input', () => { state.dome.grid = parseFloat(gridAmt.value); if (!state.dome.gridOn) state.dome.gridOn = true; syncGridUI(); save(); });
 onSync(syncGridUI);
-const showBtn = document.getElementById('showToggle');
-function setShowMode(v) { state.show.on = !!v; showBtn.classList.toggle('on', state.show.on); resize(); syncUI(); save(); }
-showBtn.addEventListener('click', () => setShowMode(!state.show.on));
+function setShowMode(v) { state.show.on = !!v; toast(T(v ? 'Show mode on: preview throttled' : 'Show mode off')); resize(); syncUI(); save(); }
 function setView(v) { state.view = v; viewBtns.forEach(b => b.classList.toggle('on', b.dataset.v === v)); updateHint(); save(); }
 viewBtns.forEach(b => b.addEventListener('click', () => setView(b.dataset.v)));
 function updateHint() {
-  if (!state.showUI) { document.getElementById('hint').textContent = T('Controls hidden · drag: look around · R: show frames again · H: columns · F: fullscreen'); return; }
-  document.getElementById('hint').textContent = T(state.view === 'master'
-    ? 'Domemaster (bottom = front) · drag corners: perspective · drag surface: move · Alt+scroll: scale · Tab: layer · H: columns · F: fullscreen'
-    : state.view === 'inside'
-    ? 'Drag: look around · two fingers ↑↓: eye height, ←→: walk around the dome · Cmd+↑↓: seat distance · pinch/+/−: zoom · Alt+scroll: scale layer · drag corners: perspective'
-    : 'Drag: orbit · drag the yellow seat: audience position · two fingers ↑↓: distance · drag corners: perspective · Alt+scroll: scale layer');
+  document.getElementById('hint').textContent = T(!state.showUI ? 'Frames hidden · R: show again · ?: all controls'
+    : state.view === 'master' ? 'Drag layers and corners · bottom = front · ?: all controls'
+    : state.view === 'inside' ? 'Drag: look around · two fingers: move · pinch: zoom · ?: all controls'
+    : 'Drag: orbit · drag the yellow seat · ?: all controls');
 }
 addEventListener('keydown', e => {
-  if ((e.metaKey || e.ctrlKey) && !e.altKey && /^[so]$/i.test(e.key)) {   // also while typing in a field
+  if (e.key === 'Escape' && document.querySelector('.overlay:not([hidden])')) { showHelp(false); showPrefs(false); return; }
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && /^[so,]$/i.test(e.key)) {   // also while typing in a field
     e.preventDefault(); if (e.repeat) return;
-    if (e.key.toLowerCase() === 's') saveProject(e.shiftKey); else askOpenProject();
+    if (e.key === ',') showPrefs();
+    else if (e.key.toLowerCase() === 's') saveProject(e.shiftKey); else askOpenProject();
     return;
   }
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && document.activeElement.type !== 'range') return;
@@ -3342,6 +3522,7 @@ addEventListener('keydown', e => {
   else if (k === 'h') { const both = uiPrefs.left || uiPrefs.right; uiPrefs.left = uiPrefs.right = !both; applyPanels(); }
   else if (k === '[') { uiPrefs.left = !uiPrefs.left; applyPanels(); }
   else if (k === ']') { uiPrefs.right = !uiPrefs.right; applyPanels(); }
+  else if (e.key === '?') showHelp();
   else if (k === 'r') setShowUI(!state.showUI);
   else if (k === 's') setShowMode(!state.show.on);
   else if (k === 'g') { state.dome.gridOn = !state.dome.gridOn; syncGridUI(); save(); }
@@ -3406,7 +3587,7 @@ else {
     if (DEMO === 'popup') { uiPrefs.left = uiPrefs.right = false; document.body.classList.add('demo-popup'); }
     applyPanels();
     new ResizeObserver(resize).observe(document.getElementById('stage')); resize();
-    selectLayer(state.sel); setView(state.view); setShowUI(state.showUI); showBtn.classList.toggle('on', state.show.on); resize(); syncUI();
+    selectLayer(state.sel); setView(state.view); setShowUI(state.showUI); resize(); syncUI();
     refreshDevices();
     if (navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', onDeviceChange);
     state.layers.forEach((L, i) => { if (L.used) restoreSource(i); });
@@ -3422,6 +3603,18 @@ else {
     document.getElementById('nogl').textContent = Tf('Error: {0}', e.message);
     console.error(e);
   }
+}
+// Menu bar of the macOS app
+if (NATIVE) {
+  document.body.classList.add('native');
+  const col = k => () => { uiPrefs[k] = !uiPrefs[k]; applyPanels(); };
+  const MENU = { new: newProject, open: askOpenProject, save: () => saveProject(false), saveAs: () => saveProject(true), export: exportPackage, inside: () => setView('inside'), outside: () => setView('outside'), master: () => setView('master'),
+    left: col('left'), right: col('right'), window: openDomeWindow, png: saveMasterPNG, blackout: () => setBlackout(!live.black),
+    frames: () => setShowUI(!state.showUI), grid: () => { state.dome.gridOn = !state.dome.gridOn; syncGridUI(); save(); }, show: () => setShowMode(!state.show.on),
+    addScene, next: () => stepScene(1), prev: () => stepScene(-1), prefs: () => showPrefs(true), help: () => showHelp(true),
+    undo: () => typing() ? document.execCommand('undo') : undo(), redo: () => typing() ? document.execCommand('redo') : redo() };
+  const typing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && document.activeElement.type !== 'range';
+  window.domeMenu = k => { if (MENU[k]) MENU[k](); };
 }
 // for debugging in the console
 window.__dome = { osc, uiPrefs, parseOsc, runOsc, live, fading, startScene, stepScene, addScene, setBlackout, undo, redo, hist, applyState, openProjectFile, saveProject, exportPackage, newProject, switchProject, projects, idb, getProj: () => proj, saveMasterPNG, outFbos, housekeeping, getCtx: () => mainCtx, drawDomeWindow, perf, tick, scheduleFrame, bridge, slots, state, domeWin, attachDomeWindow, openDomeWindow, setShowMode, geom, cam, screenToDir, dirToScreen, layerUV, squareToQuad, invertH, dirToPlane, planeToDir };

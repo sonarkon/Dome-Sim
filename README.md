@@ -71,6 +71,7 @@ Compared with the browser version plus bridge:
 
 - Syphon and OSC are built in: no bridge, no Command Line Tools, no `Syphon.framework`.
 - Syphon pictures stay on the GPU: full source resolution, exact colors and alpha, larger outputs (domemaster up to 4096 × 4096, view up to 3840 × 2160). On an M3, a 1080p source and a 4096 × 4096 domemaster run at 60 fps; a 4096 × 4096 source and output at the same time reach about 30 fps.
+- If another display is connected, *Output → External window* offers a button for each one that shows the domemaster there in fullscreen. Files, views, scenes and settings are also in the menu bar.
 - The app has its own project list. To take over projects from the browser, save them there as a file and open the file in the app.
 
 **Build it yourself:** `mac/build.sh dist` (needs [Node.js](https://nodejs.org) 22.12 or newer and the Xcode Command Line Tools; downloads Electron and the Syphon source code). `mac/build.sh dist x64` builds for Intel Macs, which has not been tested.
@@ -105,7 +106,7 @@ The bridge listens on `127.0.0.1` only (the OSC port can be opened to the local 
 
 ### OSC (macOS only)
 
-Use the Mac app or start the bridge, then choose *From this computer* or *From the network* under *OSC input* and set the UDP port (default 8000). The app shows the address to send to and the last message received. OSC has no password: with *From the network*, everybody in the same network can control the app. The setting is stored on this computer, not in the project.
+Use the Mac app or start the bridge, then choose *From this computer* or *From the network* under *Settings → OSC input* (sliders icon at the top right, `Cmd+,`) and set the UDP port (default 8000). The app shows the address to send to and the last message received. OSC has no password: with *From the network*, everybody in the same network can control the app. The setting is stored on this computer, not in the project.
 
 | Address | Value | Effect |
 |---|---|---|
@@ -137,9 +138,13 @@ Layers are addressed by number (1 = A) or letter (`/layer/B/opacity`). Scene and
 | Views | `1` `2` `3` |
 | Show/hide frames | `R` |
 | Show/hide grid | `G` |
-| Columns | `[` `]` `H` |
+| Show/hide columns | `[` `]` `H`, or the buttons at both ends of the top bar |
+| Column width | drag the inner edge, double-click = normal width |
+| Exact values | click the number beside a slider; double-click its name = default |
+| All controls and keys | `?` |
+| Settings (language, rates, OSC) | `Cmd/Ctrl+,` |
 | Show mode | `S` |
-| Domemaster window | `D` (double-click or `F` in it for fullscreen) |
+| External domemaster window | *External window* in the top bar or `D` (double-click or `F` in it for fullscreen) |
 | Undo / redo (layers) | `Cmd/Ctrl+Z` / `Shift+Cmd/Ctrl+Z` |
 | Save project as a file / save as … | `Cmd/Ctrl+S` / `Shift+Cmd/Ctrl+S` |
 | Open project file | `Cmd/Ctrl+O` or drop the file on the page |
@@ -182,6 +187,7 @@ HOPE Dome Sim is free and open source. If it helps your work, you can support it
 - Start mit Syphon: `./bridge/start.command`, ohne Syphon: `python3 -m http.server 8765`.
 - **Technik:** der Simulator ist reines HTML/CSS/JavaScript mit WebGL2 (keine Bibliotheken, kein Build); die Brücke ist Objective-C mit Syphon.framework; Python 3 wird nur als einfacher lokaler Webserver verwendet.
 - Videos und Bilder lassen sich auf die Seite ziehen und bleiben nach dem Neuladen erhalten (bis 500 MB, nur lokal im Browser). Rückgängig mit `Cmd/Strg+Z`, Standbild über *Domemaster als PNG speichern*.
+- **Oberfläche:** Das Domemaster-Fenster öffnet *Externes Fenster* oben rechts oder Taste `D`. Beide Spalten lassen sich ein-/ausblenden (`[` `]` `H`) und am inneren Rand in der Breite ziehen. Sprache, Raten und OSC stehen in den *Einstellungen* (`Cmd/Strg+,`), alle Tasten zeigt `?`.
 - **Projekte** werden automatisch im Browser gespeichert und stehen unter *Zuletzt verwendet*. `Cmd/Strg+S` speichert eine Projektdatei (ohne Medien), `Cmd/Strg+O` öffnet sie. *Export mit Medien* packt alles samt Videos und Bildern in eine Datei für einen anderen Rechner (bis 4 GB).
 - **Geneigte Kuppeln:** *Kuppelneigung* (0–45°, vorderer Rand unten) für die 3D-Ansichten; *Inhalt drehen* dreht alle Layer gemeinsam um den Zenit, auch in den Ausgaben.
 - **Szenen und OSC:** Stände aller Layer als Szenen sichern und überblenden, dazu Blackout. In der Mac-App oder über die Brücke auch per OSC steuerbar (`/scene/3`, `/blackout 1`, `/layer/2/opacity 0.5`), alle Befehle stehen oben unter [OSC](#osc-macos-only).
