@@ -28,6 +28,7 @@ Created by **Sonarkon** · <https://github.com/sonarkon/Dome-Sim>
 - **Edge extension** for videos on a solid background (stretch edge pixels or fill with the median edge color).
 - **Grid overlay** with adjustable resolution (45°/30° down to 10°/5°) and optional labels: cell IDs (A1 …) or az/el coordinates. Toggle and strength sit in the toolbar; the grid can also be shown in the domemaster window and the domemaster Syphon output.
 - **Audience position:** eye height, dome rim height (springline offset), seat distance/angle, draggable seat in the outside view.
+- **Tilted domes and front direction:** *Dome tilt* (0–45°, front rim down) for the 3D views; *Rotate content* turns all layers together around the zenith, in the views and in every output.
 - **Sources:** Syphon (via the bridge, macOS), camera / virtual cam, window / screen capture, video files (loop, play/pause, scrub timeline) and still images, built-in test patterns (16:9, 2:1 equirect, 1:1 domemaster).
 - **Projects:** saved automatically, with a list of recent projects to switch between. Save and open them as files (`Cmd/Ctrl+S`, `Cmd/Ctrl+O`), or export one file including all videos and images for another computer.
 - **Outputs:** Syphon servers for the domemaster and/or the current view, plus a separate **domemaster window** for an external monitor.
@@ -140,5 +141,6 @@ HOPE Dome Sim is free and open source. If it helps your work, you can support it
 - **Technik:** der Simulator ist reines HTML/CSS/JavaScript mit WebGL2 (keine Bibliotheken, kein Build); die Brücke ist Objective-C mit Syphon.framework; Python 3 wird nur als einfacher lokaler Webserver verwendet.
 - Videos und Bilder lassen sich auf die Seite ziehen und bleiben nach dem Neuladen erhalten (bis 500 MB, nur lokal im Browser). Rückgängig mit `Cmd/Strg+Z`, Standbild über *Domemaster als PNG speichern*.
 - **Projekte** werden automatisch im Browser gespeichert und stehen unter *Zuletzt verwendet*. `Cmd/Strg+S` speichert eine Projektdatei (ohne Medien), `Cmd/Strg+O` öffnet sie. *Export mit Medien* packt alles samt Videos und Bildern in eine Datei für einen anderen Rechner (bis 4 GB).
+- **Geneigte Kuppeln:** *Kuppelneigung* (0–45°, vorderer Rand unten) für die 3D-Ansichten; *Inhalt drehen* dreht alle Layer gemeinsam um den Zenit, auch in den Ausgaben.
 - **Transparenz:** Der Alphakanal von Bildern (PNG, WebP) und WebM-Videos wird berücksichtigt, z. B. für Logos und Masken. Für Syphon-Quellen in den Quellen-Einstellungen des Layers *Alphakanal* einschalten (*Straight Alpha*, falls halbtransparente Stellen zu hell sind).
 - Die Oberfläche ist zweisprachig (Standard Englisch, DE/EN-Umschalter oben links).

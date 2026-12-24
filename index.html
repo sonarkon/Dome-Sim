@@ -297,7 +297,7 @@ const DE = {
   'Stretch edge pixels': 'Rand-Pixel strecken', 'Fill with edge color (median)': 'Randfarbe füllen (Median)', 'Edge inset': 'Rand-Einzug',
   'For videos on a solid background: the edge is extended over the whole dome. “Edge color” uses the most common color of the image borders (robust against noise); “edge feather” blends the video softly into the background. “Edge inset” reads the color slightly further inside – needed when the source has a thin black border line.':
     'Für Videos vor einfarbigem Hintergrund: der Rand wird über die ganze Kuppel gezogen. „Randfarbe“ nimmt die häufigste Farbe der Bildränder (robust bei Rauschen); „Randweiche“ blendet das Video weich in den Hintergrund. „Rand-Einzug“ liest die Farbe etwas weiter innen – nötig, wenn die Quelle eine dünne schwarze Randlinie hat.',
-  'View & dome': 'Ansicht & Kuppel', 'Diameter': 'Durchmesser', 'Eye height': 'Augenhöhe', 'Dome rim': 'Kuppelrand',
+  'View & dome': 'Ansicht & Kuppel', 'Diameter': 'Durchmesser', 'Eye height': 'Augenhöhe', 'Dome rim': 'Kuppelrand', 'Dome tilt': 'Kuppelneigung', 'Rotate content': 'Inhalt drehen',
   'Dome rim at eye height': 'Kuppelrand auf Augenhöhe', 'Seat: distance': 'Sitz: Abstand', 'Seat: angle': 'Sitz: Winkel',
   '(0=front)': '(0=vorn)', 'Lens (inside)': 'Linse (Innen)', 'Rectilinear': 'Rechtwinklig', 'Fisheye (equidistant)': 'Fisheye (equidistant)',
   'Field of view': 'Blickfeld', 'Grid': 'Raster', 'Dome base light': 'Kuppel-Grundhell.',
@@ -386,6 +386,7 @@ const DE = {
   'Full fisheye: image edge = {0}° zenith distance · {1} px/° (source {2} px)': 'Fisheye-Vollbild: Bildrand = {0}° Zenitdistanz · {1} px/° (Quelle {2} px)',
   'Panorama {0}° × {1}° · {2} px/° (source {3} px)': 'Panorama {0}° × {1}° · {2} px/° (Quelle {3} px)',
   'Angular size {0}° × {1}° ≈ {2} × {3} m on the dome · {4} px/° (source {5} px)': 'Winkelgröße {0}° × {1}° ≈ {2} × {3} m an der Kuppel · {4} px/° (Quelle {5} px)',
+  'Rim height front {0} m, back {1} m': 'Randhöhe vorn {0} m, hinten {1} m',
   'Eye to dome center: {0}{1} m  (dome rim = height above floor; wall below)': 'Auge zur Kuppelmitte: {0}{1} m  (Kuppelrand = Höhe über Boden; darunter Rundwand)',
   'Cannot open the project: {0}': 'Projekt kann nicht geöffnet werden: {0}',
   'Syphon output <b>{0}</b> fps · {1} ms/frame': 'Syphon-Ausgabe <b>{0}</b> fps · {1} ms/Bild',
@@ -456,7 +457,9 @@ const defLayer = i => ({
 const defState = () => ({
   project: '',   // project name (shown in the header, used as file name)
   view: 'inside',
-  dome: { diameter: 12, eyeH: 1.2, spring: 1.0, seatDist: 0, seatAng: 180, lens: 0, ambient: 0.07, grid: 0.35, gridOn: true, gridRes: 1, gridLabels: 0 },
+  dome: { diameter: 12, eyeH: 1.2, spring: 1.0, seatDist: 0, seatAng: 180, lens: 0, ambient: 0.07, grid: 0.35, gridOn: true, gridRes: 1, gridLabels: 0,
+          tilt: 0,       // degrees, front rim down
+          rotate: 0 },   // turns all layers around the zenith (degrees, + = to the right), the grid stays
   cam: { yaw: 0, pitch: 38, fovRect: 100, fovFish: 180, outYaw: -28, outPitch: 18, outDist: 3.4, outFov: 32 },
   layers: Array.from({ length: MAXL }, (_, i) => defLayer(i)),
   order: [0, 1],   // draw order, bottom → top (layer ids)
@@ -641,8 +644,8 @@ function invertH(m) {
   const s = Math.sign(det / wc), mx = Math.max(...adj.map(Math.abs)) || 1;
   return adj.map(v => v * s / mx);
 }
-function geom(L) {
-  const az = L.az * D2R, f = frameOf(az, L.el * D2R, L.roll * D2R);
+function geom(L) {   // in dome coordinates, i.e. including the common rotation of all layers
+  const az = (L.az + state.dome.rotate) * D2R, f = frameOf(az, L.el * D2R, L.roll * D2R);
   const hw = Math.tan(clamp(L.size, 1, 170) * D2R / 2), hh = hw / L.aspect;
   const G = { c: f.c, r: f.r, u: f.u, azc: az, hw, hh, sx: [-1, 1, 1, -1], sy: [-1, -1, 1, 1], dirs: [], pano: 0, mode: L.mapping, axes: null, convex: true };
   if (L.mapping >= 3) {   // panorama (3) / full domemaster (4): analytic mapping, no corners
@@ -694,8 +697,16 @@ function uvToDir(G, L, u, v) {
 
 /* ───────────── Camera / projection ───────────── */
 let W = 1, H = 1, DPR = 1;
+// Two coordinate systems, both with the dome centre as origin and the dome radius as unit: "room" (y = up; camera, seat,
+// floor) and "dome" (y = dome zenith; layers, grid, domemaster). They differ by the tilt of the dome around the x axis.
+const tiltCS = () => { const t = state.dome.tilt * D2R; return [Math.cos(t), Math.sin(t)]; };
+function domeToRoom(p) { const [c, s] = tiltCS(); return [p[0], p[1] * c + p[2] * s, p[2] * c - p[1] * s]; }
+function roomToDome(p) { const [c, s] = tiltCS(); return [p[0], p[1] * c - p[2] * s, p[2] * c + p[1] * s]; }
+const rimRise = () => state.dome.diameter / 2 * tiltCS()[1];   // front rim is lower, back rim higher by this (metres)
+const maxEyeH = () => 2.2 + rimRise(), maxSpring = () => 3 + rimRise();   // tilted domes have raked seating
 function seatPos() {
-  const d = state.dome, R = d.diameter / 2, sa = d.seatAng * D2R, sd = Math.min(d.seatDist / R, 0.95);
+  const d = state.dome, R = d.diameter / 2, sa = d.seatAng * D2R;
+  const sd = Math.min(d.seatDist / R, 0.95 / Math.hypot(Math.sin(sa), Math.cos(sa) / tiltCS()[0]));   // inside the wall (an ellipse when tilted)
   return [sd * Math.sin(sa), (d.eyeH - d.spring) / R, -sd * Math.cos(sa)];
 }
 function floorY() { return -state.dome.spring / (state.dome.diameter / 2); }
@@ -710,7 +721,8 @@ function cam(view = state.view) {
   const eye = outside ? V.sub([0, 0.3, 0], V.mul(fwd, c.outDist)) : seatPos();
   return { kind: '3d', outside, eye, fwd, right, up, lens, fov, tanH: Math.tan(fov / 2), asp: W / H };
 }
-function dirToScreen(P, c) {
+const dirToScreen = (P, c) => pointToScreen(c.kind === 'master' ? P : domeToRoom(P), c);   // P: dome coordinates
+function pointToScreen(P, c) {   // P: room coordinates (domemaster view: dome coordinates)
   let nx, ny;
   if (c.kind === 'master') {
     const p = dirToPlane(1, P, null);
@@ -751,7 +763,7 @@ function screenToDir(sx, sy, c) {
   if (disc < 0) return null;
   const t = -b + Math.sqrt(disc);
   if (t <= 0) return null;
-  const P = V.add(c.eye, V.mul(rd, t));
+  const P = roomToDome(V.add(c.eye, V.mul(rd, t)));
   if (P[1] < -0.02) return null;
   return V.norm(P);
 }
@@ -768,6 +780,7 @@ uniform int uView;              // 0 inside, 1 outside, 2 domemaster
 uniform vec3 uEye, uRight, uUp, uFwd, uSeat;
 uniform float uTanH, uFishH;
 uniform int uLens;
+uniform vec2 uTilt;             // cos, sin of the dome tilt (camera and floor are in room coordinates, d in dome coordinates)
 uniform float uBase, uGrid, uMS, uOutBg, uRingK, uFlipY, uBGR, uFloorY, uGridA, uGridE;
 uniform sampler2D uTex0, uTex1;
 uniform float uOn[2], uOpacity[2], uFeather[2];
@@ -784,6 +797,7 @@ uniform float uFGam[2];
 uniform vec2 uFlip[2];
 uniform vec2 uStk[2];   // Syphon with alpha: x = share of the picture in the stacked texture (0 = ordinary texture), y = 1: straight alpha
 
+vec3 toDome(vec3 p){ return vec3(p.x, p.y*uTilt.x-p.z*uTilt.y, p.z*uTilt.x+p.y*uTilt.y); }
 float wrapPi(float a){ return a-2.*PI*floor((a+PI)/(2.*PI)); }
 
 vec4 layerCol(int i, sampler2D tex, vec3 d){
@@ -882,23 +896,25 @@ void main(){
     float t1=-b-sq, t2=-b+sq;
     float hasS=step(0.,disc);
     vec3 Pf=uEye+rd*t2;
-    float domeOk=hasS*step(0.,t2)*step(-0.0005,Pf.y);
-    // Circular wall between floor and dome rim (cylinder, radius 1)
-    float ca=dot(rd.xz,rd.xz), cb=dot(uEye.xz,rd.xz), cc2=dot(uEye.xz,uEye.xz)-1.;
+    vec3 Pd=toDome(Pf);
+    float domeOk=hasS*step(0.,t2)*step(-0.0005,Pd.y);
+    // Wall straight down from the dome rim to the floor (cylinder, radius 1; elliptic when the dome is tilted)
+    vec2 el=vec2(1.,1./uTilt.x), rx=rd.xz*el, ex=uEye.xz*el;
+    float ca=dot(rx,rx), cb=dot(ex,rx), cc2=dot(ex,ex)-1.;
     float cd=cb*cb-ca*cc2;
     float tc=(-cb+sqrt(max(cd,0.)))/max(ca,1e-6);
     vec3 Pw=uEye+rd*tc;
-    float wallOk=step(0.,cd)*step(0.,tc)*step(Pw.y,0.0005)*step(uFloorY,Pw.y)*(1.-domeOk);
+    float wallOk=step(0.,cd)*step(0.,tc)*step(toDome(Pw).y,0.0005)*step(uFloorY,Pw.y)*(1.-domeOk);
     float tf=rd.y<-1e-5 ? (uFloorY-uEye.y)/rd.y : -1.;
     Pg=uEye+rd*tf;
-    float floorOk=step(0.,tf)*step(length(Pg.xz),1.);
+    float floorOk=step(0.,tf)*step(length(Pg.xz*el),1.);
     float tOther=mix(tc,t2,domeOk);
     float hasOther=max(domeOk,wallOk);
     useFloor=floorOk*(1.-hasOther*step(tOther,tf));
     useDome=domeOk*(1.-useFloor);
     useWall=wallOk*(1.-useFloor);
-    if(useDome>.5) d=normalize(Pf);
-    if(uView==1){ vec3 Pn=uEye+rd*t1; shell=hasS*step(0.,t1)*step(0.,Pn.y); }
+    if(useDome>.5) d=normalize(Pd);
+    if(uView==1){ vec3 Pn=uEye+rd*t1; shell=hasS*step(0.,t1)*step(0.,toDome(Pn).y); }
   }
   vec4 l0=layerCol(0,uTex0,d), l1=layerCol(1,uTex1,d);
   vec3 acc=blendL(blendL(vec3(0.),l0,uBlend[0]),l1,uBlend[1]);
@@ -909,7 +925,7 @@ void main(){
   if(uView!=2) dome+=vec3(.35,.38,.45)*(1.-smoothstep(0.,.012,d.y));
   dome+=vec3(.4)*ring;
   // Floor
-  float rr=length(Pg.xz);
+  float rr=length(Pg.xz*vec2(1.,1./uTilt.x));
   vec3 fl=vec3(.018,.019,.024)+vec3(.05)*(1.-smoothstep(0.,.012,abs(rr-1.)));
   fl+=vec3(.012)*(1.-smoothstep(0.,.01,abs(fract(rr*5.)-.5)-.49));
   float sd=length(Pg.xz-uSeat.xz);
@@ -944,7 +960,7 @@ function makeGLContext(canvas) {
   g.linkProgram(p);
   if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p));
   g.useProgram(p);
-  const names = ['uRes','uView','uEye','uRight','uUp','uFwd','uSeat','uTanH','uFishH','uLens','uBase','uGrid','uMS','uOutBg','uRingK','uFlipY','uBGR','uFloorY','uGridA','uGridE', ...Array.from({ length: MAXL }, (_, i) => 'uTex' + i),
+  const names = ['uRes','uView','uEye','uRight','uUp','uFwd','uSeat','uTanH','uFishH','uLens','uTilt','uBase','uGrid','uMS','uOutBg','uRingK','uFlipY','uBGR','uFloorY','uGridA','uGridE', ...Array.from({ length: MAXL }, (_, i) => 'uTex' + i),
     'uOn[0]','uOpacity[0]','uFeather[0]','uMode[0]','uBlend[0]','uC[0]','uR[0]','uU[0]','uH[0]','uCrop[0]','uPan[0]','uFlip[0]','uExt[0]','uFill[0]','uAsp[0]','uInset[0]','uFeath[0]','uFGam[0]','uStk[0]'];
   const u = {};
   names.forEach(n => u[n.replace('[0]', '')] = g.getUniformLocation(p, n));
@@ -2232,10 +2248,20 @@ function buildPanel() {
 
   const vb = mkSection(panelR, 'View & dome');
   mkSlider(vb, 'Diameter', d, 'diameter', 4, 40, 0.5, { fmt: v => v + ' m', onInput: () => { seat.inp.max = (d.diameter / 2 * 0.9).toFixed(1); d.seatDist = Math.min(d.seatDist, d.diameter / 2 * 0.9); } });
-  mkSlider(vb, 'Eye height', d, 'eyeH', 0.4, 2.2, 0.01, { fmt: v => v.toFixed(2) + ' m' });
-  mkSlider(vb, 'Dome rim', d, 'spring', 0, 3, 0.01, { fmt: v => v.toFixed(2) + ' m' });
+  let eye, rim;
+  onSync(() => { if (rim) { eye.inp.max = maxEyeH().toFixed(2); rim.inp.max = maxSpring().toFixed(2); } });   // before the values are set
+  eye = mkSlider(vb, 'Eye height', d, 'eyeH', 0.4, maxEyeH().toFixed(2), 0.01, { fmt: v => v.toFixed(2) + ' m' });
+  rim = mkSlider(vb, 'Dome rim', d, 'spring', 0, maxSpring().toFixed(2), 0.01, { fmt: v => v.toFixed(2) + ' m' });
+  // Tilting lifts dome and audience together, so that the front rim keeps its height and the eye its place in the dome
+  const tilt = { get v() { return d.tilt; }, set v(x) {
+    const r0 = rimRise(); d.tilt = x; const up = rimRise() - r0;
+    d.spring = clamp(d.spring + up, 0, maxSpring()); d.eyeH = clamp(d.eyeH + up, 0.4, maxEyeH());
+  } };
+  mkSlider(vb, 'Dome tilt', tilt, 'v', 0, 45, 1, { fmt: v => v + '°' });
+  mkSlider(vb, 'Rotate content', d, 'rotate', -180, 180, 1, { fmt: v => v + '°' });
   const offRow = h('div', 'status'); vb.append(offRow);
-  onSync(() => { const off = d.eyeH - d.spring; offRow.textContent = Tf('Eye to dome center: {0}{1} m  (dome rim = height above floor; wall below)', off >= 0 ? '+' : '−', Math.abs(off).toFixed(2)); });
+  onSync(() => { const off = d.eyeH - d.spring; offRow.textContent = Tf('Eye to dome center: {0}{1} m  (dome rim = height above floor; wall below)', off >= 0 ? '+' : '−', Math.abs(off).toFixed(2));
+    if (d.tilt) offRow.textContent += ' · ' + Tf('Rim height front {0} m, back {1} m', (d.spring - rimRise()).toFixed(2), (d.spring + rimRise()).toFixed(2)); });
   mkBtns(vb, [['Dome rim at eye height', () => { d.spring = d.eyeH; syncUI(); save(); }]]);
   const seat = mkSlider(vb, 'Seat: distance', d, 'seatDist', 0, d.diameter / 2 * 0.9, 0.1, { fmt: v => v.toFixed(1) + ' m' });
   seat.inp.max = (d.diameter / 2 * 0.9).toFixed(1);
@@ -2388,7 +2414,7 @@ function pass(w, h, o) {
     gl.uniform3fv(U.uEye, c.eye); gl.uniform3fv(U.uRight, c.right); gl.uniform3fv(U.uUp, c.up); gl.uniform3fv(U.uFwd, c.fwd);
     gl.uniform1f(U.uTanH, c.tanH); gl.uniform1f(U.uFishH, c.fov / 2); gl.uniform1i(U.uLens, c.lens);
   }
-  gl.uniform3fv(U.uSeat, seatPos());
+  gl.uniform3fv(U.uSeat, seatPos()); gl.uniform2fv(U.uTilt, tiltCS());
   gl.uniform1f(U.uBase, o.base); gl.uniform1f(U.uGrid, o.grid);
   gl.uniform1f(U.uMS, o.ms); gl.uniform1f(U.uOutBg, o.bg); gl.uniform1f(U.uRingK, o.ring);
   gl.uniform1f(U.uFlipY, o.flip); gl.uniform1f(U.uBGR, o.bgr); gl.uniform1f(U.uFloorY, floorY());
@@ -2804,14 +2830,14 @@ function drawOverlay(c) {
   octx.setTransform(DPR, 0, 0, DPR, 0, 0);
   octx.clearRect(0, 0, W, H);
   const proj = d => dirToScreen(d, c);
-  if (state.dome.gridOn && state.dome.gridLabels > 0) drawGridLabels(octx, proj, 1, c.kind === '3d' && c.outside ? c.eye : null);
+  if (state.dome.gridOn && state.dome.gridLabels > 0) drawGridLabels(octx, proj, 1, c.kind === '3d' && c.outside ? roomToDome(c.eye) : null);
   if (state.showUI) drawLayerTools(octx, proj, 1);
   octx.globalAlpha = 1;
   // Seat marker (outside view) and HUD (inside view)
   const dm = state.dome, R = dm.diameter / 2;
   octx.font = '600 12px -apple-system, system-ui, sans-serif';
   if (state.showUI && c.kind === '3d' && c.outside) {
-    const sp = seatPos(), p = dirToScreen([sp[0], floorY(), sp[2]], c);
+    const sp = seatPos(), p = pointToScreen([sp[0], floorY(), sp[2]], c);
     if (p) {
       octx.strokeStyle = '#ffcc33'; octx.lineWidth = 2; octx.beginPath(); octx.arc(p[0], p[1], 11, 0, TAU); octx.stroke();
       octx.fillStyle = '#ffcc33'; octx.textAlign = 'left'; octx.textBaseline = 'middle';
@@ -2835,7 +2861,7 @@ ov.addEventListener('pointerdown', e => {
   const c = cam(), [x, y] = cursorXY(e);
   if (!state.showUI) { drag = { type: 'look', x, y }; ov.classList.add('grabbing'); return; }
   if (c.kind === '3d' && c.outside) {
-    const sp = seatPos(), p = dirToScreen([sp[0], floorY(), sp[2]], c);
+    const sp = seatPos(), p = pointToScreen([sp[0], floorY(), sp[2]], c);
     if (p && Math.hypot(p[0] - x, p[1] - y) < 18) { drag = { type: 'seat' }; ov.classList.add('grabbing'); return; }
   }
   const L = state.layers[state.sel], G = geoms[state.sel];
@@ -2902,10 +2928,11 @@ ov.addEventListener('pointermove', e => {
     const rot = v => V.add(V.add(V.mul(v, ca), V.mul(V.cross(k, v), sa)), V.mul(k, V.dot(k, v) * (1 - ca)));
     const cc = rot(drag.c0), rr = rot(drag.r0);
     const el = Math.asin(clamp(cc[1], -1, 1));
-    let az = drag.az * D2R;
+    const turn = state.dome.rotate * D2R;
+    let az = drag.az * D2R + turn;
     if (Math.cos(el) > 1e-4) az = Math.atan2(cc[0], -cc[2]);
     const r0 = [Math.cos(az), 0, Math.sin(az)], u0 = V.cross(r0, cc);
-    L.az = az * R2D; L.el = clamp(el * R2D, -15, 90); L.roll = Math.atan2(V.dot(rr, u0), V.dot(rr, r0)) * R2D;
+    L.az = wrapPi(az - turn) * R2D; L.el = clamp(el * R2D, -15, 90); L.roll = Math.atan2(V.dot(rr, u0), V.dot(rr, r0)) * R2D;
   }
   syncUI(); save();
 });
@@ -2929,7 +2956,7 @@ ov.addEventListener('wheel', e => {
   } else if (state.view === 'inside') {
     if (e.metaKey) d.seatDist = clamp(d.seatDist - e.deltaY * 0.02, 0, Rm * 0.9);
     else {
-      d.eyeH = clamp(d.eyeH - e.deltaY * 0.0025, 0.4, 2.2);
+      d.eyeH = clamp(d.eyeH - e.deltaY * 0.0025, 0.4, maxEyeH());
       d.seatAng = (d.seatAng + e.deltaX * 0.2 + 360) % 360;
     }
   } else if (state.view === 'outside') {
